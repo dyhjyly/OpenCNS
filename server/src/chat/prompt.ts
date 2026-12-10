@@ -22,9 +22,12 @@ export function buildIdentityPrompt(actors: ActorNames): string {
   /* 她在设置里自己写的那段，接在身份提示词末尾（越靠后权重越高） */
   const extra = String(getSetting('prompt.extra', '') ?? '').trim();
   const tail = extra ? `\n\n━━━━━━━━━━ 她另外交代的 ━━━━━━━━━━\n\n${extra}` : '';
-  /* 情绪协议是固定文本，接在最后 —— 只进一次缓存前缀，之后每轮都复用 */
-  const affectStable = affectProtocol();
-  return `${IDENTITY_BODY(actors)}${tail}${affectStable ? `\n\n${affectStable}` : ''}`;
+  /*
+   * 情绪协议**不放在这里**。
+   * 放 system 时他一次都没带过标签（上下文七万字，协议在开头，生成时早忘了）。
+   * 它现在在 buildContextBlock 里，紧挨着生成。
+   */
+  return `${IDENTITY_BODY(actors)}${tail}`;
 }
 
 function IDENTITY_BODY(actors: ActorNames): string {
@@ -202,6 +205,15 @@ export function buildContextBlock(input: ContextBlockInput): string {
     '你自己说话的时候不要写这种时间标记。）',
     '',
     ...parts,
+    '',
+    /*
+     * 情绪协议放在这里，不放在 system。
+     *
+     * 实测：放 system 时他一次都没带过标签 —— 上下文七万字，协议在开头，
+     * 生成时早就"忘"了。放在最后一条消息里、紧挨着生成，他才照做。
+     */
+    '【心境记录】',
+    affectProtocol(),
     '',
     reminder,
   ].join('\n');
