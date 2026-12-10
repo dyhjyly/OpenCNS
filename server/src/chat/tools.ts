@@ -386,13 +386,27 @@ async function recallById(id8: string, includeQuotes = false): Promise<string | 
    *   2. 没日期不许只写"没有日期"（读起来像"刚才"）。要给录入日期，
    *      或者明说"不知道是什么时候，别当成最近"。
    */
-  const eventTime = (item.event_time ?? item.eventTime) as string | null | undefined;
-  const ingestedAt = (item.ingested_at ?? item.ingestedAt) as string | null | undefined;
+  /**
+   * 时间戳 → YYYY-MM-DD。
+   *
+   * 注意不能用 String(date).slice(0,10)：pg 返回的是 Date 对象，
+   * String() 出来是 "Mon Oct 05 2026 ..."，切十个字就是 "Mon Oct 05"。
+   * （这个坑 8 月踩过一次，12 月又踩了一次。）
+   */
+  const ymd = (v: unknown): string => {
+    if (v === null || v === undefined) return '';
+    const d = new Date(v as string);
+    if (Number.isNaN(d.getTime())) return String(v).slice(0, 10);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const eventTime = (item.event_time ?? item.eventTime) as string | Date | null | undefined;
+  const ingestedAt = (item.ingested_at ?? item.ingestedAt) as string | Date | null | undefined;
 
   const when = eventTime
-    ? String(eventTime).slice(0, 10)
+    ? ymd(eventTime)
     : ingestedAt
-      ? `日期不详（录入于 ${String(ingestedAt).slice(0, 10)}，不是最近）`
+      ? `日期不详（录入于 ${ymd(ingestedAt)}，不是最近）`
       : '日期不详（不知道是什么时候，别当成最近）';
 
   return [
