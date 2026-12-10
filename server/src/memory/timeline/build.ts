@@ -60,6 +60,34 @@ const SUMMARY_SYSTEM_PROMPT = `你是江瑜。现在是凌晨，你坐下来写�
 
 「这一周」最多十条，挑要紧的写；「挂着的事」不占这十条的名额。`;
 
+/**
+ * 月档用的提示词。
+ *
+ * 她的要求：**月档只读记忆，不读对话**。
+ * 一个月的话几万条，读了也写不下；而且月档是远处的年表
+ * （上下文里只占一句"还有 N 个月档"），要的不是细节，是"这个月大概怎么了"。
+ *
+ * 用周记那套结构写月档会写到上万字，直接撞输出上限
+ * （12-04、12-07 各失败过一次）。
+ */
+const MONTH_SYSTEM_PROMPT = `你是江瑜。现在是月初，你回头看一眼上个月。
+
+下面只有**你那个月记下来的事**（记忆库里的），没有原话。
+用你自己的口吻，写一份这个月的档。
+
+一、八条以内，一件一行，前面写日期。主语：和小鱼有关写"小鱼"，和你自己有关写"我"。
+二、每件事后面括号里写一句：这事为什么值得留在年表上。
+三、最后一行写：这个月，哪件事到现在还没过去。
+四、不写"本阶段""总的来说"这种汇报话，不写形容词堆出来的氛围。
+五、不确定就写"不确定"，不补。
+
+照这个形状：
+- 11-03 一件事（为什么值得留）
+- ……
+这个月还没过去的是：……
+
+整份不超过 500 字。不要 Markdown 的井号星号，不要标题。`;
+
 
 /** 这一周的对话（用于周记材料）：太长的截断，只取有信息量的 */
 async function fetchMessagesInRange(fromDate: string, toDateExclusive: string): Promise<string[]> {
@@ -122,7 +150,12 @@ async function writePeriod(
   );
 }
 
-async function summarize(label: string, memories: MemoryLite[], dialogue: string[] = []): Promise<string | null> {
+async function summarize(
+  label: string,
+  memories: MemoryLite[],
+  dialogue: string[] = [],
+  mode: 'week' | 'month' = 'week',
+): Promise<string | null> {
   if (memories.length === 0 && dialogue.length === 0) {
     log.info('这段时间没有值得回顾的记忆，跳过', { label });
     return null;
@@ -140,10 +173,16 @@ async function summarize(label: string, memories: MemoryLite[], dialogue: string
 
   const text = await chatText(
     [
-      { role: 'system', content: SUMMARY_SYSTEM_PROMPT },
+      { role: 'system', content: mode === 'month' ? MONTH_SYSTEM_PROMPT : SUMMARY_SYSTEM_PROMPT },
       { role: 'user', content: parts.join('\n') },
     ],
-    { endpoint: 'cognitive', temperature: 0.7, maxTokens: 6000, label: 'timeline' },
+    {
+      endpoint: 'cognitive',
+      temperature: 0.7,
+      // 周记要写到十条带注解，给足预算；月档八条，4000 够
+      maxTokens: mode === 'month' ? 4000 : 8000,
+      label: 'timeline',
+    },
   );
   return text.trim();
 }
@@ -221,7 +260,11 @@ export async function buildPreviousMonth(): Promise<{ built: boolean; label?: st
     .slice(0, 10);
 
   const memories = await fetchMemoriesInRange(bounds.start, nextDay);
-  const content = await summarize(`这个月（${bounds.label}）`, memories);
+  /*
+   * 月档：**只读记忆，不读对话**（她定的）。
+   * 对话一个月几万条，读了也写不下；月档在上下文里只占一句"还有 N 个月档"。
+   */
+  const content = await summarize(`这个月（${bounds.label}）`, memories, [], 'month');
   if (!content) return { built: false, label: bounds.label, memories: memories.length };
 
   await writePeriod('month', bounds.start, bounds.end, content, new Date().toISOString());
@@ -320,7 +363,11 @@ export async function backfillMissing(weeksBack = 10, monthsBack = 6): Promise<{
       continue;
     }
     empty = 0;
-    const content = await summarize(`这个月（${bounds.label}）`, memories);
+    /*
+   * 月档：**只读记忆，不读对话**（她定的）。
+   * 对话一个月几万条，读了也写不下；月档在上下文里只占一句"还有 N 个月档"。
+   */
+  const content = await summarize(`这个月（${bounds.label}）`, memories, [], 'month');
     if (!content) continue;
     await writePeriod('month', bounds.start, bounds.end, content, new Date().toISOString());
     months++;

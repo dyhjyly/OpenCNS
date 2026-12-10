@@ -376,8 +376,27 @@ async function recallById(id8: string, includeQuotes = false): Promise<string | 
         .map((q) => `  原句（${q.who ?? '?'}）：${q.text ?? ''}`)
         .join('\n')
     : '';
+  /*
+   * 日期这一行写死。
+   *
+   * 两个坑：
+   *   1. getMemoryItem 返回的是数据库行，字段是 event_time / ingested_at（下划线）。
+   *      这里原来读 item.eventTime —— 永远取不到，于是**每条记忆都显示"没有日期"**。
+   *      她遇到的就是这个："有一条他反复提起，最后才发现是没有日期，他就以为是最近的。"
+   *   2. 没日期不许只写"没有日期"（读起来像"刚才"）。要给录入日期，
+   *      或者明说"不知道是什么时候，别当成最近"。
+   */
+  const eventTime = (item.event_time ?? item.eventTime) as string | null | undefined;
+  const ingestedAt = (item.ingested_at ?? item.ingestedAt) as string | null | undefined;
+
+  const when = eventTime
+    ? String(eventTime).slice(0, 10)
+    : ingestedAt
+      ? `日期不详（录入于 ${String(ingestedAt).slice(0, 10)}，不是最近）`
+      : '日期不详（不知道是什么时候，别当成最近）';
+
   return [
-    `· ${item.eventTime ? String(item.eventTime).slice(0, 10) : '没有日期'}`,
+    `· ${when}`,
     `  ${item.content}`,
     quotes ? quotes : '',
   ]
@@ -667,11 +686,25 @@ export async function runToolPass(
   doorbell = '',
 ): Promise<ToolPassResult> {
   const dateHint =
-    `【今天是】${todayLine()}。\n` +
-    '她说"今天/昨天/前天"都按这个日期换算；存记忆时 event_time 的年份用这个，别用别的年份。';
+    `【今天是】${todayLine()}。她说"今天/昨天/前天"都按这个日期换算；` +
+    '存记忆时 event_time 的年份用这个，别用别的年份。';
+
+  /*
+   * 日期塞在**最后一条 user 消息**里，不放进 system。
+   *
+   * 放 system 的话这个前缀每天都变，prompt 缓存整天失效
+   * （实测 chat-tools 命中率只有 20.6%，一周 190 万 token 白花）。
+   * 放最后一条，前缀不动，缓存照吃。
+   */
+  const recentMsgs = recent.slice(-6).map((m) => ({ role: m.role, content: m.content }) as ChatMessage);
+  if (recentMsgs.length > 0) {
+    const last = recentMsgs[recentMsgs.length - 1]!;
+    recentMsgs[recentMsgs.length - 1] = { ...last, content: `${last.content}\n\n${dateHint}` };
+  }
+
   const messages: ChatMessage[] = [
-    { role: 'system', content: `${SYSTEM}\n\n${dateHint}${doorbell ? `\n\n${doorbell}` : ''}` },
-    ...recent.slice(-6).map((m) => ({ role: m.role, content: m.content }) as ChatMessage),
+    { role: 'system', content: `${SYSTEM}${doorbell ? `\n\n${doorbell}` : ''}` },
+    ...recentMsgs,
   ];
 
   let calls: ToolCall[] = [];
