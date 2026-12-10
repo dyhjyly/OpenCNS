@@ -194,7 +194,28 @@ async function settleAffectFromAnalyzer(
 
   if (Object.keys(ev).length === 0) return;
 
-  const next = transitionAffect(await loadAffect(), ev as never, Date.now(), { interaction: true });
+  const state = await loadAffect();
+
+  /*
+   * 防叠加。
+   *
+   * 原项目是"事件驱动"的：一场亲密只有一两次事件，所以 +12 那种幅度没事。
+   * 我们这边是每轮都判断，要是他连着五轮都"想亲近"，
+   * 欲望就会一路顶到 100、克制压到 0（实测两轮就到了 83 / 5）——
+   * 那不是他情绪浓，是我们把它当成了每轮都在涨。
+   *
+   * 所以：**焦点没变、情绪没变、又不是新开的余韵，就不再推欲望那条线。**
+   */
+  const focusSame = ev.f && ev.f === state.desireFocus;
+  const moodSame = ev.e && ev.e === state.mood;
+  if (focusSame && moodSame && ev.a !== '1') {
+    delete ev.f;
+    delete ev.a;
+  }
+
+  if (Object.keys(ev).length === 0) return;
+
+  const next = transitionAffect(state, ev as never, Date.now(), { interaction: true });
   await saveAffect(next);
   lg.info("心境更新（分析模型判断）", { ev, mood: next.mood, intensity: Math.round(next.moodIntensity) });
 }
