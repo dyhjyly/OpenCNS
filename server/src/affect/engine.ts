@@ -352,7 +352,13 @@ export function transitionAffect(
     s.restraint = moveToward(s.restraint, BASE_RESTRAINT, 6);
   } else if (mood && (POSITIVE_MOODS as readonly string[]).includes(mood)) {
     s.mood = mood as Mood;
-    s.moodIntensity = Math.max(s.moodIntensity, 48) + 8;
+    /*
+     * 同一个情绪反复出现时，只给一点点增量。
+     * 原项目是事件驱动（一次亲密报一次），+8 没问题；
+     * 我们是每轮都判断，连着十轮"心疼"会一路顶到 100。
+     */
+    const sameMood = s.mood === mood && state.mood === mood;
+    s.moodIntensity = Math.max(s.moodIntensity, 48) + (sameMood ? 3 : 8);
     s.restraint -= LEAN_IN_POSITIVE.has(mood) ? 8 : 6;
   } else if (mood === 'resolved') {
     s.mood = (NEGATIVE_MOODS as readonly string[]).includes(s.mood) ? 'warm' : 'calm';
