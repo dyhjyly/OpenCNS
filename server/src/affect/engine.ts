@@ -188,34 +188,45 @@ export function stripAffect(text: string): string {
 /**
  * 流式用：把可能正在输入的标签尾巴扣住，别让她看到半个 ⟦AD:。
  * 返回可以立刻发出去的部分。
+ *
+ * 规则很简单：**只要缓冲区里出现了标签开头，从那里往后一律扣住**，
+ * 一直到 flush 才处理（flush 会把标签剥掉）。
+ * 早先写的是"闭合了就放出去"，结果是完整的标签直接被推给了前端。
  */
 export class AffectStreamFilter {
   private buf = '';
-  private static PREFIXES = ['⟦', '⟦A', '⟦AD', '⟦AD:', '[', '[A', '[AD', '[AD:'];
+  /** 兜底：一直不闭合的标签最多扣这么久，超过就当普通文本放出去 */
+  private static MAX_HOLD = 160;
 
   push(delta: string): string {
     this.buf += delta;
-    // 尾巴是不是某个标记的开头？
-    let hold = 0;
-    for (const p of AffectStreamFilter.PREFIXES) {
-      if (this.buf.endsWith(p)) {
-        hold = p.length;
-        break;
-      }
+
+    let cut = this.buf.length;
+
+    for (const opener of ['⟦AD:', '[AD:']) {
+      const i = this.buf.lastIndexOf(opener);
+      if (i >= 0) cut = Math.min(cut, i);
     }
-    // 已经进入标签内部：等它闭合
-    const open = Math.max(this.buf.lastIndexOf('⟦AD:'), this.buf.lastIndexOf('[AD:'));
-    if (open >= 0) {
-      const closed = this.buf.indexOf('⟧', open) >= 0 || this.buf.indexOf(']', open + 4) >= 0;
-      if (!closed) hold = Math.max(hold, this.buf.length - open);
-    }
-    if (hold === 0) {
+
+    // 也许只到了 "⟦" 或 "[" —— 也先扣住，等下一个字
+    const iBrace = Math.max(this.buf.lastIndexOf('⟦'), this.buf.lastIndexOf('['));
+    if (iBrace >= 0 && this.buf.length - iBrace <= 6) cut = Math.min(cut, iBrace);
+
+    // 扣太久了，说明它根本不是标签
+    if (this.buf.length > AffectStreamFilter.MAX_HOLD && cut === this.buf.length) {
       const out = this.buf;
       this.buf = '';
       return out;
     }
-    const out = this.buf.slice(0, this.buf.length - hold);
-    this.buf = this.buf.slice(this.buf.length - hold);
+
+    if (cut === this.buf.length) {
+      const out = this.buf;
+      this.buf = '';
+      return out;
+    }
+
+    const out = this.buf.slice(0, cut);
+    this.buf = this.buf.slice(cut);
     return out;
   }
 
