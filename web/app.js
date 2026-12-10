@@ -13,6 +13,17 @@ const esc = (s = '') =>
 const hhmm = (d = new Date()) =>
   `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
+/**
+ * 日期 → M/D HH:MM。
+ * 记忆审核页要显示合并记录的时间，原来那边直接写了 fmt(g.at)，
+ * 但 `fmt` 只是 pageWake 里的局部函数 —— 一旦有合并记录要渲染，
+ * 整个 innerHTML 赋值就抛 ReferenceError，页面永远停在「读取中…」。
+ */
+const fmtShort = (iso) => {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()} ${hhmm(d)}`;
+};
+
 /* ─────────── 状态 ─────────── */
 const store = {
   get theme() { return localStorage.getItem('theme') || 'warm'; },
@@ -1369,16 +1380,6 @@ async function pageWake() {
     ${r.lockedSurprises > 0 ? roomSec('还有惊喜没到时间', `${r.lockedSurprises}`,
       '<p style="font-size:var(--fs-small);color:var(--muted);margin:0">他藏起来的，到时间自己会解开。</p>', false) : ''}
 
-    ${roomSec('他写的日记', `${(r.diaries || []).length} 篇`,
-      (r.diaries || []).length
-        ? r.diaries.map((d) => `
-          <div class="diary-item">
-            <div class="diary-when">${fmt(d.at)} · ${esc(KIND_LABEL[d.kind] || d.kind)}</div>
-            <div class="diary-body">${esc(d.content)}</div>
-          </div>`).join('')
-        : '<p style="font-size:var(--fs-small);color:var(--muted);margin:0">还没有。凌晨的记忆时间里他写了什么，会出现在这里。</p>',
-      true)}
-
     ${r.pats && r.pats.length ? roomSec('他拍了拍你', `${r.pats.length} 次`,
       r.pats.map((p) => `<div class="wake-row"><div class="wake-when">${fmt(p.at)}</div>
         <div class="wake-what">拍了你一下${p.suffix ? '，' + esc(p.suffix) : ''}</div></div>`).join(''), false) : ''}
@@ -1568,7 +1569,7 @@ async function pageMemoryReview(status = 'pending') {
               <div class="mrv-merge-top">
                 <span class="mrv-kind">${(g.similarity * 100).toFixed(0)}% 像</span>
                 <span class="mrv-via">${esc({ save_memory: '对话里记的', nightly: '凌晨写的', approve: '你收下的' }[g.via] || g.via)}</span>
-                <span class="mrv-when">${fmt(g.at)}</span>
+                <span class="mrv-when">${fmtShort(g.at)}</span>
               </div>
               <div class="mrv-merge-body">
                 <div class="mrv-merge-label">并进了这条：</div>

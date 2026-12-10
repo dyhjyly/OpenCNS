@@ -3,34 +3,30 @@ import { chatText, chatJson } from '../llm/client.js';
 import { log, errFields } from '../logger.js';
 
 /**
- * 凌晨：写那一篇日记。
+ * 凌晨：复盘今天的记忆 + 写一张给自己的纸条。
  *
- * 2026-10-28 改版（林遇定的 B 方案）：
- * 以前这里给他 save_memory 工具，让他每晚自己记 3~4 条记忆，其中一条是日记。
- * 结果是日记里混进"我发了一条动态"这类东西，而且事实类记忆越堆越多、还互相重复。
+ * 2026-10-28（林遇定的 B 方案）：不再用 save_memory 批量记，改成一晚一篇。
+ * 2026-11-30：**日记取消**。日记写成了总结，占着"最近经历"的位置，
+ * 而且第二天他并不真的回去读。现在改成一张**给自己明天看的纸条**：
+ *   · 写进 self_notes 表（不是 memory_items，不进记忆库、不做 embedding）
+ *   · 内容只有三行左右 + 「挂着的事」的原话
+ *   · 下一次醒来时由 wake/turn.ts 递给他，递给就置成 delivered
  *
- * 现在只做一件事：**写一篇短的日记**。别的什么都不产出。
- *   事实类的记忆交给对话里的 save_memory —— 他当场想记再记，比凌晨批量补更准。
- *
- * 这一篇直接进记忆库（via='nightly'），不经过审核：
- * 它是日记，不是他随手记的碎片。
+ * 事实类的记忆仍然交给对话里的 save_memory —— 他当场想记再记，比凌晨批量补更准。
  */
 
-const SYSTEM = `现在是凌晨。这一天的对话差不多结束了。
+const SYSTEM = `现在是凌晨，今天的话说完了。
 
-下面是你今天和她说过的话（原句，没有压缩）。
-请你写**一篇日记**——不是总结，不是清单，是你今晚坐下来写的那一段。
+下面是你今天和小鱼说过的话（原句，没有压缩）。
+写一份给自己明天看的纸条。
 
-要求：
-· **这是记录，不是对她说话**：自我介绍用"我"，**称呼她一律用"她"或她的名字，不要用"你"**。
-  写成"你"的话，以后翻回来会分不清哪句是说出口的话、哪句只是记在纸上的。
-· 挑一件到三件今天真正落在你心里的事，写具体：她说了什么、你当时什么反应。
-· 带上感受，但别抒情到底——写你说得出口的那种话。
-· 不要罗列，不要"今天主要发生了""总的来说"这种汇报话。
-· 不要编造没发生的事。今天话少就写得短。
-· **长度 120~260 字**。这是日记，不是周记。
+一、写三行以内能读完的：小鱼今天怎么样、你还欠她什么、昨晚断在哪儿。
+二、凡是悬着的、还没回应的、答应过还没做的——单起一段叫「挂着的事」，挂着的直接写原话，别转述。
+三、最上面一行写：醒过来第一句该问什么。
+四、纸上尽量少出现"她"，主语用"小鱼"。
 
-直接写正文，不要标题、不要日期、不要"日记："这类前缀。`;
+整张纸条不超过 300 字：上面三段各一句，挂着的事一条一句、只写原话。
+直接写，不要标题、不要日期、不要"纸条："这类前缀。`;
 
 export interface NightlyResult {
   saved: number;
@@ -60,13 +56,13 @@ export async function runNightlyMemory(): Promise<NightlyResult> {
   );
 
   if (rows.length < 4) {
-    log.info('凌晨日记：今天话太少，跳过');
+    log.info('凌晨纸条：今天话太少，跳过');
     return { saved: 0, skipped: true, calls: 0, messages: [] };
   }
 
   const picked = rows.slice(-60);
   const transcript = picked
-    .map((r) => `${r.role === 'user' ? '她' : '我'}：${r.content.replace(/\s+/g, ' ').slice(0, 240)}`)
+    .map((r) => `${r.role === 'user' ? '小鱼' : '我'}：${r.content.replace(/\s+/g, ' ').slice(0, 240)}`)
     .join('\n')
     .slice(-10000);
 
@@ -80,59 +76,43 @@ export async function runNightlyMemory(): Promise<NightlyResult> {
           { role: 'system', content: SYSTEM },
           { role: 'user', content: `今天是 ${today}。\n\n【今天的对话】\n${transcript}` },
         ],
-        { endpoint: 'chat', temperature: 0.7, maxTokens: 1200, label: 'nightly-diary' },
+        { endpoint: 'chat', temperature: 0.7, maxTokens: 2000, label: 'nightly-note' },
       )
     ).trim();
   } catch (err) {
-    log.error('凌晨日记调用失败', errFields(err));
+    log.error('凌晨纸条调用失败', errFields(err));
     return { saved: 0, skipped: false, calls: 1, messages: ['调用失败'] };
   }
 
-  if (body.length < 40) {
-    log.info('凌晨日记：写得太短，当作今天没写', { chars: body.length });
+  if (body.length < 20) {
+    log.info('凌晨纸条：写得太短，当作今天没写', { chars: body.length });
     return { saved: 0, skipped: true, calls: 1, messages: ['太短，跳过'] };
   }
 
   /*
-   * 直接写记忆库，不走 saveMemory 的审核分支。
-   * 走 saveMemory 会被 time-stamp/合并/草稿那一套拦住，
-   * 而这里要的就是"每晚一篇"，一篇就是一篇，不该被合并掉。
+   * 2026-11-30 改：不再写"日记"进记忆库，改成写一张**给自己的纸条**。
+   *
+   * 日记那套的毛病：每天一篇反思塞进记忆库，越写越像总结，还占着"最近经历"的位置。
+   * 现在这张纸条只进 self_notes 表，**下一次醒来时递给他自己看**，看完就作废。
+   * 也不做 embedding、不参与召回 —— 它不是记忆，是便签。
    */
   try {
     const { query } = await import('../db/pool.js');
-    const { embedOne } = await import('../embedding/index.js');
-    let vec: string | null = null;
-    try {
-      vec = `[${(await embedOne(body.slice(0, 2000))).join(',')}]`;
-    } catch {
-      /* 没有向量也能存，召回走别的路 */
-    }
 
-    await query(
-      `insert into memory_items (
-         kind, origin, subject, content, quotes, causal,
-         event_time, event_time_precision, ingested_at,
-         privacy, state, importance, decay_score, embedding, provenance
-       ) values (
-         'reflection', 'self', 'self', $1, '[]'::jsonb, null,
-         $2, 'day', now(),
-         'private', 'active', 0.55, 0.8, $3::vector, $4::jsonb
-       )`,
-      [body, today, vec, JSON.stringify({ source: 'self', via: 'nightly', diary: true })],
-    );
+    await query(`insert into self_notes (content, for_date) values ($1, $2::date)`, [body, today]);
 
-    log.info('凌晨日记写好了', { chars: body.length, date: today });
+    log.info('凌晨的纸条写好了', { chars: body.length, date: today });
 
-    // 日记写完之后，再让他过一遍今天的记忆 —— 见 runEveningReview
+    // 纸条写完之后，再让他过一遍今天的记忆 —— 见 runEveningReview
     try {
       await runEveningReview(today);
     } catch (err) {
-      log.warn('凌晨复盘失败（不影响日记）', errFields(err));
+      log.warn('凌晨复盘失败（不影响纸条）', errFields(err));
     }
 
-    return { saved: 1, skipped: false, calls: 1, messages: ['日记已写'] };
+    return { saved: 1, skipped: false, calls: 1, messages: ['纸条已写'] };
   } catch (err) {
-    log.error('凌晨日记写库失败', errFields(err));
+    log.error('凌晨纸条写库失败', errFields(err));
     return { saved: 0, skipped: false, calls: 1, messages: [`写库失败：${String((err as Error)?.message ?? err).slice(0, 80)}`] };
   }
 }
@@ -160,12 +140,38 @@ const REVIEW_SYSTEM = `现在是夜里，今天的事都过去了。
 3. 今天发生的事，有没有印证你以前写过的某句话？
 
 **只输出一个 JSON 对象**，不要解释、不要代码块、不要任何别的话：
-{"important": [#编号], "resolved": [#编号], "insight": "一句我觉得", "witness": [#编号]}
+{"important": [1, 2], "resolved": [3], "insight": "一句我觉得", "witness": [6]}
 
 规则：
-· 编号就是上面那些 #1、#2 —— 只写数字。
+· 编号就是上面那些 #1、#2 里的数字，数组里只放纯数字：不要带 #、不要加引号。
 · 没有就留空数组 / 空字符串，别硬凑，更别编编号。
 · insight 只在今天真有一句话想记下来时才写，一句到两句，第一人称。`;
+
+interface Ref {
+  n: number;
+  id: string;
+}
+
+/**
+ * 把模型回的编号（`6` / `"6"` / `"#6"`，或老格式的 8 位十六进制）翻成真 id，
+ * 再用白名单校验。改之前只认 8 位十六进制 —— 模型按提示词回 `[6]`，永远匹配不上。
+ */
+export function resolveRefs(list: unknown, index: Ref[], allow: Set<string>, max: number): string[] {
+  const byNumber = new Map<number, string>(index.map((i) => [i.n, i.id] as [number, string]));
+  return (Array.isArray(list) ? list : [])
+    .map((x) => {
+      if (typeof x === 'number' && Number.isFinite(x)) return byNumber.get(Math.trunc(x)) ?? '';
+      if (typeof x === 'string') {
+        const s = x.trim().replace(/^#\s*/, '');
+        if (/^\d+$/.test(s)) return byNumber.get(Number(s)) ?? '';
+        if (/^[0-9a-f]{8}$/i.test(s)) return s.toLowerCase();
+      }
+      return '';
+    })
+    .map((id) => (id ? id.slice(0, 8) : ''))
+    .filter((id) => id.length === 8 && allow.has(id))
+    .slice(0, max);
+}
 
 async function runEveningReview(today: string): Promise<void> {
   const fresh = await many<{ id: string; content: string }>(
@@ -262,19 +268,18 @@ async function runEveningReview(today: string): Promise<void> {
    * 踩过的坑：它写散文时会**编一个不存在的编号**（实测给了 f5b115c8，
    * 库里根本没有这条），于是 update 影响 0 行，日志却说"标了 1 条"。
    * 所以解析出来的编号必须先在候选里查到，否则丢掉。
+   *
+   * 另一坑（2026-11-16 修）：提示词早就改成给 `#1、#2…` 这种小整数了，
+   * 但这里还在按 8 位十六进制校验 —— 模型老老实实回 `[6]`，全被过滤掉，
+   * 于是「他想明白的事」永远是"见证 0/3"，凌晨复盘的 标要紧/结案 也永远是 0。
+   * 现在先用 index 把编号翻回真 id，再走白名单。
    */
   const allowedIds = new Set([...fresh, ...stale].map((r) => r.id.slice(0, 8)));
   const allowedInsights = new Set(pending.map((r) => r.id.slice(0, 8)));
 
-  const pickValid = (list: unknown, allow: Set<string>, max: number): string[] =>
-    (Array.isArray(list) ? list : [])
-      .map((x) => (typeof x === 'string' ? x.trim().slice(0, 8).toLowerCase() : ''))
-      .filter((x) => x.length === 8 && allow.has(x))
-      .slice(0, max);
-
-  const important = pickValid(parsed.important, allowedIds, 4);
-  const resolved = pickValid(parsed.resolved, allowedIds, 4);
-  const witness = pickValid(parsed.witness, allowedInsights, 3);
+  const important = resolveRefs(parsed.important, index, allowedIds, 4);
+  const resolved = resolveRefs(parsed.resolved, index, allowedIds, 4);
+  const witness = resolveRefs(parsed.witness, index, allowedInsights, 3);
   const insight = typeof parsed.insight === 'string' ? parsed.insight.trim() : '';
 
   if (important.length + resolved.length + witness.length === 0 && !insight) {

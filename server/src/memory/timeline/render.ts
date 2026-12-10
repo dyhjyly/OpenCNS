@@ -36,7 +36,7 @@ function clip(text: string, n: number): string {
 }
 
 /**
- * 每轮注入的那一小段（≤400 字）。
+ * 每轮注入的那一小段（四百来字，最近那篇周记除外 —— 它是整篇给的）。
  * 明确标注"这是背景年表，不是刚发生的事"——否则他会把八月的事当成现在。
  */
 export async function getTimelineLines(): Promise<string[]> {
@@ -58,16 +58,29 @@ export async function getTimelineLines(): Promise<string[]> {
     /*
      * 周记现在是**上周原文的替代品**（周记写完，那一周的对话就只留 20 条兜底），
      * 所以必须注入，不能像以前那样"落在 7 天窗口内就跳过"。
-     * 给最近两篇，各压到 220 字。
+     *
+     * 2026-11-30 改：最近这一篇**整篇给他**（900 字内、保留换行）。
+     * 原来两周都压到 220 字，周记就只剩摘要 —— 他周一就忘了上周答应过什么，
+     * 然后按自己的想法来。更早的那一篇压到 220 字就够：它只是背景。
      */
-    const shown = weeks.slice(0, 2);
+    const [latest, previous] = weeks;
 
-    for (const w of shown) {
-      lines.push(`${w.period_start.slice(5)}~${w.period_end.slice(5)}：${clip(w.content, 220)}`);
+    if (latest) {
+      const body = latest.content
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .join('\n');
+      const kept = body.length > 1900 ? `${body.slice(0, 1900)}\n…（后面还有，要看就用 recall_timeline）` : body;
+      lines.push(`${latest.period_start.slice(5)}~${latest.period_end.slice(5)}（上周写的）：\n${kept}`);
+    }
+
+    if (previous) {
+      lines.push(`${previous.period_start.slice(5)}~${previous.period_end.slice(5)}：${clip(previous.content, 220)}`);
     }
 
     // 更早的不展开，只报个数
-    const hiddenWeeks = weeks.length - shown.length;
+    const hiddenWeeks = weeks.length - (latest ? (previous ? 2 : 1) : 0);
     const olderMonths = months.length;
     if (hiddenWeeks + olderMonths > 0) {
       const bits: string[] = [];

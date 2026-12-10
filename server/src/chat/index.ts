@@ -192,8 +192,8 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
   // 人格底座只留门牌：内容按需用 read_persona 取，不再每轮念一遍
   if (personaTitles.length > 0) {
     const block =
-      `【你写下的长期设定】共 ${personaTitles.length} 段：${personaTitles.join(' / ')}。\n` +
-      '（这是你自己写下的长期设定，不是刚发生的事。要看哪一段就用 read_persona，传段落名。）';
+      `【你写下的长期设定】${personaTitles.join(' / ')}\n` +
+      `（你写过 ${personaTitles.length} 段自己的人格档案，想看时调用 read_persona 查看。）`;
     contextBlock = `${block}\n\n${contextBlock}`;
   }
 

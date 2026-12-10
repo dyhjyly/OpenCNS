@@ -58,9 +58,48 @@ export function repairTruncatedJson(s: string): string | null {
   return null;
 }
 
-/** 从模型输出里抠出 JSON：容错 Markdown 围栏、前后废话、被截断的尾巴 */
+/**
+ * 模型常把编号写成 `#12`（尤其在数组里：`"witness": [#11, #13]`），
+ * 那不是合法 JSON，整段复盘会解析失败。这里把字符串外的 `#12` 变成 `"12"`。
+ * 字符串内部原样保留（`"#12 那次"` 不动）。
+ */
+export function quoteHashRefs(text: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '#') {
+      const m = /^#\s*(\d+)/.exec(text.slice(i));
+      if (m) {
+        out += `"${m[1]}"`;
+        i += m[0].length - 1;
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
+
+/** 从模型输出里抠出 JSON：容错 Markdown 围栏、前后废话、被截断的尾巴、`#12` 这种编号 */
 export function extractJson<T>(text: string): T {
-  const trimmed = text.trim();
+  /* 先把 `#12` 这种非法写法收成 `"12"`，再做后续解析 */
+  const trimmed = quoteHashRefs(text.trim());
 
   const tryParse = (s: string): T | undefined => {
     try {

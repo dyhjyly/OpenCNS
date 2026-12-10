@@ -28,8 +28,6 @@ export interface WakeRoomView {
   lockedSurprises: number;
   /** 他拍拍她的记录 */
   pats: { at: string; suffix: string | null }[];
-  /** 他凌晨写下的日记（每日记忆） */
-  diaries: { id: string; at: string; kind: string; content: string }[];
   weeks: { start: string; end: string; content: string }[];
   insights: { id: string; content: string; status: string; witnessCount: number }[];
   counts: { wakes: number; decided: number; skipped: number };
@@ -128,24 +126,10 @@ export async function getWakeRoom(limit = 20): Promise<WakeRoomView> {
   ).catch(() => []);
 
   /*
-   * 日记：**每天晚上那一篇**。
-   *
-   * 只认 via='nightly'（凌晨记忆时间写的）。
-   * 每晚可能写好几条，优先给 reflection（那一篇"想明白的事"）；
-   * 那晚要是只写了 semantic，就退而取最长的那条 —— 总之一天一条，不漏日子。
+   * 2026-11-30：日记取消，这里不再产出 diaries。
+   * 原来那一段「最近经历」只认 via='nightly' 的反思，日记一停就永远是空的；
+   * 留着一个恒空的字段，前端删干净了也白占一次查询。
    */
-  const diaries = await many<{ id: string; at: string; kind: string; content: string }>(
-    `select distinct on ((ingested_at at time zone 'Asia/Shanghai')::date)
-            id::text, ingested_at as at, kind, content
-       from memory_items
-      where state = 'active'
-        and provenance->>'source' = 'self'
-        and provenance->>'via' = 'nightly'
-      order by (ingested_at at time zone 'Asia/Shanghai')::date desc,
-               (kind = 'reflection') desc,
-               length(content) desc
-      limit 30`,
-  ).catch(() => []);
 
   return {
     entries,
@@ -153,7 +137,6 @@ export async function getWakeRoom(limit = 20): Promise<WakeRoomView> {
     surprises: visible,
     lockedSurprises: locked,
     pats,
-    diaries: diaries.map((d) => ({ id: d.id, at: d.at, kind: d.kind, content: d.content })),
     weeks: await many<{ start: string; end: string; content: string }>(
       `select period_start::text as start, period_end::text as end, content
          from timeline_periods where kind = 'week'

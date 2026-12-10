@@ -78,12 +78,41 @@ export async function saveMemory(input: SaveMemoryInput): Promise<string> {
   // 日期是**强制**的。
   // 林遇的要求：存进记忆必须带时间，否则以后想起来说不清"这是什么时候的事"，
   // 反而会把当前对话搅乱。他没写就用今天，精度记成 day。
+  //
+  // 2026-11 补的护栏：模型看不到日期时会按训练数据把年份写成 2025，
+  // 审核页的默认日期就跟着变成 2025。这里把明显不合理的年份纠回今年，
+  // 未来日期也按今天算，并留一条 warn 方便回查。
+  const CNS_START_MS = Date.parse('2026-01-01T00:00:00+08:00');
+  const FUTURE_TOLERANCE_MS = 2 * 86400_000;
+
   let eventTime: string | null = null;
   let precision = 'day';
   if (input.eventTime) {
     const d = new Date(input.eventTime);
     if (!Number.isNaN(d.getTime())) {
-      eventTime = d.toISOString();
+      const nowMs = Date.now();
+      let t = d.getTime();
+
+      if (t < CNS_START_MS) {
+        /* 只错年份：保留月日，把年换成今年 */
+        const shifted = new Date(d);
+        shifted.setFullYear(new Date().getFullYear());
+        const st = shifted.getTime();
+        if (st >= CNS_START_MS && st <= nowMs + FUTURE_TOLERANCE_MS) {
+          t = st;
+        } else {
+          t = nowMs;
+        }
+        log.warn('记忆日期年份不对，已纠正', {
+          原值: input.eventTime,
+          纠正为: new Date(t).toISOString().slice(0, 10),
+        });
+      } else if (t > nowMs + FUTURE_TOLERANCE_MS) {
+        log.warn('记忆日期在未来，按今天算', { 原值: input.eventTime });
+        t = nowMs;
+      }
+
+      eventTime = new Date(t).toISOString();
       precision = 'exact';
     }
   }

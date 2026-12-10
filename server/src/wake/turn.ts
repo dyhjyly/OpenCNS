@@ -1,5 +1,5 @@
 import { log } from '../logger.js';
-import { many } from '../db/pool.js';
+import { many, one, query } from '../db/pool.js';
 import { chatText, type ChatMessage } from '../llm/client.js';
 import { buildIdentityPrompt } from '../chat/prompt.js';
 import { getActorNames } from '../chat/store.js';
@@ -106,6 +106,18 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
     .map((s) => `· ${s.name}：${(Array.isArray(s.tools) ? s.tools : []).map((t: { name?: string }) => t.name).filter(Boolean).slice(0, 6).join(' / ') || '（没列出来）'}`)
     .filter(Boolean);
 
+  /*
+   * 凌晨写给自己的纸条：醒来第一件事把它递过去。
+   * 只递一次 —— 读到了就置成 delivered，下次醒来不再重复。
+   */
+  const selfNote = await one<{ id: string; content: string; created_at: string }>(
+    `select id::text, content, created_at
+       from self_notes
+      where status = 'open'
+      order by created_at desc
+      limit 1`,
+  ).catch(() => null);
+
   // 环境说明：用 user 身份塞一句，等于"世界在跟他说话"，不是她在说
   const envNote = [
     '（以下是环境，不是她说的话）',
@@ -113,6 +125,7 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
     signals.wantHer >= 0.35 ? `· 你有点想她（${signals.wantHer.toFixed(2)}）` : '',
     signals.wantDo >= 0.35 ? `· 你手上有件想做的事（${signals.wantDo.toFixed(2)}）` : '',
     '她这会儿没在说话。',
+    selfNote ? `\n【你昨晚写给自己的纸条】\n${selfNote.content.trim()}\n（这是你自己写的，不是她说的。）` : '',
     momentLines.length ? `\n【最近的朋友圈】\n${momentLines.join('\n')}` : '',
     mcpLines.length ? `\n【你可以调的外部工具】\n${mcpLines.join('\n')}` : '',
     WAKE_RULES,
@@ -172,6 +185,14 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
   } catch (err) {
     log.error('醒来的那一轮调用失败', { error: (err as Error).message });
     return { decision: 'stay_quiet', actions: [], message: null, momentId: null, experienceId: null, modelCalls: 1 };
+  }
+
+  /* 纸条已经递到眼前（不管他这次说不说话），标记为已看，别下次再塞一遍 */
+  if (selfNote) {
+    await query(`update self_notes set status = 'delivered', delivered_at = now() where id = $1::uuid`, [
+      selfNote.id,
+    ]).catch(() => undefined);
+    log.info('把昨晚的纸条递给他了', { noteId: selfNote.id.slice(0, 8) });
   }
 
   const outcome: WakeTurnOutcome = {

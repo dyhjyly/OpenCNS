@@ -70,12 +70,20 @@ export async function writeInsight(content: string, sourceIds: string[] = []): P
 }
 
 export async function witnessInsight(id: string, sourceId?: string): Promise<{ ok: boolean; witnessCount: number; established: boolean }> {
+  /*
+   * 编号可以是完整 uuid，也可以是界面上显示的前 8 位（"2bd122a9"）。
+   * 原来直接 `id = $1::uuid`，模型照着界面回 8 位 → 转 uuid 就报错，
+   * 见证永远记不上。现在统一按前缀查，太短的不认（避免认错条）。
+   */
+  const ref = String(id ?? '').trim().replace(/^#\s*/, '').toLowerCase();
+  if (!/^[0-9a-f-]{8,36}$/.test(ref)) return { ok: false, witnessCount: 0, established: false };
+
   const row = await one<{
     id: string;
     witness_days: unknown;
     source_ids: unknown;
     status: string;
-  }>(`select id::text, witness_days, source_ids, status from insights where id = $1::uuid`, [id]);
+  }>(`select id::text, witness_days, source_ids, status from insights where id::text like $1 limit 1`, [`${ref}%`]);
   if (!row) return { ok: false, witnessCount: 0, established: false };
 
   const days = new Set(Array.isArray(row.witness_days) ? (row.witness_days as string[]) : []);
