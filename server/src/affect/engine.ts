@@ -103,6 +103,9 @@ const HIGH_SPEECH: Record<Mood, string> = {
 
 const ALL_MOODS = [...POSITIVE_MOODS, ...NEGATIVE_MOODS] as Mood[];
 
+/** 给外部做合法性校验用（分析模型返回的情绪词也按这个表核） */
+export const ALL_MOODS_FOR_CHECK: string[] = [...POSITIVE_MOODS, ...NEGATIVE_MOODS];
+
 export interface AffectState {
   mood: Mood;
   moodIntensity: number;

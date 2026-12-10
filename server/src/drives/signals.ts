@@ -13,6 +13,20 @@ import { applyDeltas, type DeltaApplied } from './state.js';
  * 没必要拖慢她看到回复的时间。
  */
 
+const AFFECT_SECTION = `除此之外，还要判断**他此刻的心境**（二十类情绪，只能选一个）：
+
+正向：calm（平静） warm（温暖） playful（俏皮） languid（慵懒） tender（心疼）
+　　　yearning（思念） possessive（占有欲） teasing（恶劣逗弄） smug（笃定得意） obsessed（偏执沉溺）
+负向：jealous（醋意） restless（焦躁） irritated（动气） guarded（疏离） suppressed（压抑）
+　　　neglected（被忽略） insecure（不安） hurt（刺痛） guilty（愧疚） hollow（失落）
+
+规则：
+· **只有明显变化才给 affect**，和上一轮差不多就整个省略 —— 省略比乱报强。
+· e 是心境；f 是欲望焦点（none / closeness 想亲近 / intimacy 亲密 / conversation 想继续聊 / action 想做点事）。
+· w 是 32 字内"此刻想做的事"，o 是 48 字内"还没说完的事"；没有就省略，要清空写 "-"。
+· a=1 表示进入余韵（刚亲密过、刚和解）；否则省略。
+· 和解用 e=resolved。`;
+
 const SYSTEM_PROMPT = `你在识别一段对话对"内在状态"造成的真实变化。
 
 下面列出十二个维度。你要判断的是：**这段对话里，哪些维度真的被推动了**。
@@ -32,15 +46,29 @@ ${DRIVES.map((d) => `· ${d.key}（${d.label}）：信号来源 = ${d.signal}；
 6. 闸门维度（fatigue/irritation）只有在明显触发时才动：被打断、重复、冲突、聊到很晚。
 7. 不要因为"她在说话"就推动 intimacy —— 只有真的靠近、被回应、聊得深入才算。
 
+${AFFECT_SECTION}
+
 只输出 JSON：
 
 {
   "deltas": [{ "key": "curiosity", "delta": 0.1, "reason": "她提到一件我从没听过的事" }],
   "satisfied": ["urge_to_speak"],
+  "affect": { "e": "tender", "f": "closeness", "w": "想再陪她坐一会儿" },
   "note": "一句话概括这段对话的气氛（不影响数值，仅供参考）"
 }
 
-没有任何变化时：{ "deltas": [], "satisfied": [], "note": "..." }`;
+没有任何变化时：{ "deltas": [], "satisfied": [], "affect": null, "note": "..." }`;
+
+/**
+ * 心境判断（移植自 unspoken-heart 的 20 类情绪）。
+ *
+ * 放在这里而不是让他自己在回复末尾写 ⟦AD:…⟧：
+ * 实测他在七万字的上下文里一次都不写那个标签（单独给短提示词时他倒是会写），
+ * 所以改成复用这一次已经在跑的结构化调用 —— **零额外成本**，而且稳。
+ *
+ * 代价要说清楚：这是"我们的模型判断他的心境"，不是"他自己打的标"。
+ */
+
 
 export interface TurnSignalResult {
   applied: DeltaApplied[];
@@ -52,6 +80,7 @@ interface RawSignals {
   deltas?: { key?: unknown; delta?: unknown; reason?: unknown }[];
   satisfied?: unknown;
   note?: unknown;
+  affect?: { e?: unknown; f?: unknown; w?: unknown; o?: unknown; a?: unknown } | null;
 }
 
 export async function processTurnSignals(herMessage: string, hisReply: string): Promise<TurnSignalResult> {
@@ -112,6 +141,10 @@ export async function processTurnSignals(herMessage: string, hisReply: string): 
       })),
     );
 
+
+    /* 心境：这一次调用顺带判断出来的，转成状态机的迁移事件 */
+    await settleAffectFromAnalyzer(raw.affect).catch(() => undefined);
+
     log.info('本轮欲望信号', {
       note: typeof raw.note === 'string' ? raw.note : undefined,
       applied: applied.map((a) => `${a.key}:${a.delta > 0 ? '+' : ''}${a.delta.toFixed(3)}`),
@@ -124,3 +157,46 @@ export async function processTurnSignals(herMessage: string, hisReply: string): 
     return { applied: [], satisfied: [] };
   }
 }
+
+
+/**
+ * 把分析模型给出的 affect 结算进情绪状态机。
+ *
+ * 校验规则和"他自己报标签"时完全一样：情绪必须在二十类里，
+ * 念头/未完事项限长，a 只能是 0/1。不合法就当没有。
+ */
+async function settleAffectFromAnalyzer(
+  affect: { e?: unknown; f?: unknown; w?: unknown; o?: unknown; a?: unknown } | null | undefined,
+): Promise<void> {
+  if (!affect || typeof affect !== "object") return;
+
+  const { ALL_MOODS_FOR_CHECK, transitionAffect } = await import('../affect/engine.js');
+  const { loadAffect, saveAffect } = await import('../affect/store.js');
+  const { log: lg } = await import('../logger.js');
+
+  const ev: { e?: string; f?: string; w?: string; o?: string; a?: string } = {};
+
+  const e = typeof affect.e === "string" ? affect.e.trim() : "";
+  if (e && (ALL_MOODS_FOR_CHECK.includes(e) || e === "resolved")) ev.e = e;
+
+  const f = typeof affect.f === "string" ? affect.f.trim() : "";
+  if (["none", "closeness", "intimacy", "conversation", "action"].includes(f)) ev.f = f;
+
+  if (typeof affect.w === "string") {
+    const w = affect.w.trim();
+    if (w && w.length <= 32) ev.w = w;
+  }
+  if (typeof affect.o === "string") {
+    const o = affect.o.trim();
+    if (o && o.length <= 48) ev.o = o;
+  }
+  if (affect.a === "0" || affect.a === "1") ev.a = affect.a;
+
+  if (Object.keys(ev).length === 0) return;
+
+  const next = transitionAffect(await loadAffect(), ev as never, Date.now(), { interaction: true });
+  await saveAffect(next);
+  lg.info("心境更新（分析模型判断）", { ev, mood: next.mood, intensity: Math.round(next.moodIntensity) });
+}
+
+
