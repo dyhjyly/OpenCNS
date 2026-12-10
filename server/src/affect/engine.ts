@@ -359,7 +359,8 @@ export function transitionAffect(
      */
     const sameMood = s.mood === mood && state.mood === mood;
     s.moodIntensity = Math.max(s.moodIntensity, 48) + (sameMood ? 3 : 8);
-    s.restraint -= LEAN_IN_POSITIVE.has(mood) ? 8 : 6;
+    // 同一个情绪持续着，不算"又松了一次"——否则聊得越久克制越接近 0
+    if (!sameMood) s.restraint -= LEAN_IN_POSITIVE.has(mood) ? 8 : 6;
   } else if (mood === 'resolved') {
     s.mood = (NEGATIVE_MOODS as readonly string[]).includes(s.mood) ? 'warm' : 'calm';
     s.moodIntensity = 42;
