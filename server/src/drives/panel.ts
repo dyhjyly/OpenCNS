@@ -144,11 +144,26 @@ export async function getMindPanel(): Promise<MindPanel> {
     v === null || v === undefined ? null : Math.round(((v - lo) / (hi - lo)) * 100);
 
   const hasReal = (emo?.n ?? 0) > 0;
-  const pleasure = hasReal ? to100(emo?.valence ?? null, -1, 1) : Math.round(derivedPleasure * 100);
-  const arousal = hasReal ? to100(emo?.arousal ?? null, 0, 1) : Math.round(derivedArousal * 100);
-  const moodSource = hasReal
-    ? `近 7 天 ${emo!.n} 条记忆的情感标注`
-    : '从欲望换算（亲密/期待/想说/想动 减去 烦躁/累）；记忆里还没有情感标注';
+  /*
+   * 愉悦度 / 唤醒度：用**他自己报的情绪**（affect/engine.ts 的 20 类情绪表）。
+   * 这比"从欲望公式推"准，而且是他自己的判断：情绪 → (brightness, energy) → 0~100。
+   * 拿不到情绪状态时，才退回原来那套从欲望换算的算法。
+   */
+  const affect = await import('../affect/engine.js')
+    .then(async ({ affectMoodAxis, MOOD_LABELS }) => {
+      const { loadAffect } = await import('../affect/store.js');
+      const axis = affectMoodAxis(await loadAffect());
+      return { ...axis, label: MOOD_LABELS[axis.mood] };
+    })
+    .catch(() => null);
+
+  const pleasure = affect ? affect.pleasure : hasReal ? to100(emo?.valence ?? null, -1, 1) : Math.round(derivedPleasure * 100);
+  const arousal = affect ? affect.arousal : hasReal ? to100(emo?.arousal ?? null, 0, 1) : Math.round(derivedArousal * 100);
+  const moodSource = affect
+    ? `他自己的自报心境：${affect.label}（强度 ${affect.intensity}/100）`
+    : hasReal
+      ? `近 7 天 ${emo!.n} 条记忆的情感标注`
+      : '从欲望换算（亲密/期待/想说/想动 减去 烦躁/累）；记忆里还没有情感标注';
 
   const initiative =
     byKey.has('urge_to_speak') || byKey.has('urge_to_make')

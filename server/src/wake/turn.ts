@@ -77,6 +77,14 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
   const now = await getNowSnapshot();
   const nowLines = renderNowBlock(now).slice(1).join('\n');
 
+  /* 当前心境：一次性，不写历史 */
+  const affectBlock = await import('../affect/engine.js')
+    .then(async ({ affectBackground }) => {
+      const { loadAffect } = await import('../affect/store.js');
+      return affectBackground(await loadAffect(), Date.now());
+    })
+    .catch(() => '');
+
   /*
    * 朋友圈：**直接摆给他看**，不指望他自己去查。
    *
@@ -125,6 +133,9 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
     signals.wantHer >= 0.35 ? `· 你有点想她（${signals.wantHer.toFixed(2)}）` : '',
     signals.wantDo >= 0.35 ? `· 你手上有件想做的事（${signals.wantDo.toFixed(2)}）` : '',
     '她这会儿没在说话。',
+    affectBlock ? `
+【你此刻的心境】
+${affectBlock}` : '',
     selfNote ? `\n【你昨晚写给自己的纸条】\n${selfNote.content.trim()}\n（这是你自己写的，不是她说的。）` : '',
     momentLines.length ? `\n【最近的朋友圈】\n${momentLines.join('\n')}` : '',
     mcpLines.length ? `\n【你可以调的外部工具】\n${mcpLines.join('\n')}` : '',
@@ -182,6 +193,20 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
         label: 'wake-turn',
       })
     ).trim();
+
+  /*
+   * 情绪结算：唤醒不算一轮对话（interaction=false），
+   * 只做时间衰减 + 应用标签，不会把"他说了几轮"往上加。
+   */
+  try {
+    const { parseAffect, stripAffect, transitionAffect } = await import('../affect/engine.js');
+    const { loadAffect, saveAffect } = await import('../affect/store.js');
+    const ev = parseAffect(reply);
+    reply = stripAffect(reply);
+    await saveAffect(transitionAffect(await loadAffect(), ev, Date.now(), { interaction: false }));
+  } catch {
+    /* 情绪出了岔子不影响他说话 */
+  }
   } catch (err) {
     log.error('醒来的那一轮调用失败', { error: (err as Error).message });
     return { decision: 'stay_quiet', actions: [], message: null, momentId: null, experienceId: null, modelCalls: 1 };

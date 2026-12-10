@@ -179,6 +179,15 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
     getNowSnapshot(),
   ]);
 
+  /* 当前心境：一次性背景，不写历史、不进缓存前缀 */
+  const affectBlock = await import('../affect/engine.js')
+    .then(async ({ affectBackground }) => {
+      const { loadAffect } = await import('../affect/store.js');
+      const state = await loadAffect();
+      return affectBackground(state, Date.now());
+    })
+    .catch(() => '');
+
   // 门铃：只给关键词和编号，不给内容。要看原文他自己用 recall_memory
   const doorbell = buildDoorbell(rec.recalled, text);
 
@@ -186,6 +195,7 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
     timeline,
     driveHints,
     now: renderNowBlock(nowSnapshot),
+    affect: affectBlock,
     doorbell: doorbell.block,
   });
 
@@ -444,7 +454,39 @@ export async function handleChat(req: ChatRequest): Promise<ChatResponse> {
     }
   }
 
+  /*
+   * 情绪标签：从回复末尾抠出来，结算进状态机，正文里去掉。
+   * 标签不给她看、也不存进聊天记录（存进去的话，下一轮他会被自己写过的标签带着走）。
+   */
+  reply = (await applyAffectFromReply(reply)).text;
+
   return finalizeTurn(turn, reply, { llmMs: Date.now() - tLlm });
+}
+
+/**
+ * 把回复末尾的情绪标签结算掉。
+ *
+ * 只做两件事：抠标签、按标签（或没有标签）推进一行状态。
+ * 失败一律不影响对话 —— 情绪错了是小事，话没发出去是大事。
+ */
+async function applyAffectFromReply(
+  raw: string,
+  opts: { interaction?: boolean } = {},
+): Promise<{ text: string; event: unknown }> {
+  try {
+    const { parseAffect, stripAffect, transitionAffect } = await import('../affect/engine.js');
+    const { loadAffect, saveAffect } = await import('../affect/store.js');
+    const event = parseAffect(raw);
+    const text = stripAffect(raw);
+    const state = await loadAffect();
+    const next = transitionAffect(state, event, Date.now(), opts);
+    await saveAffect(next);
+    if (event) log.info('他的心境变了', { event, mood: next.mood, intensity: Math.round(next.moodIntensity) });
+    return { text, event };
+  } catch (err) {
+    log.warn('情绪结算失败（不影响回复）', errFields(err));
+    return { text: raw, event: null };
+  }
 }
 
 /**
@@ -479,6 +521,13 @@ export async function handleChatStream(req: ChatRequest, res: Response): Promise
   let full = '';
   let reasoning = '';
 
+  /*
+   * 流式过滤器：把可能正在输入的 ⟦AD:...⟧ 尾巴扣住，
+   * 别让她在屏幕上看到半个情绪标签。
+   */
+  const { AffectStreamFilter } = await import('../affect/engine.js');
+  const filter = new AffectStreamFilter();
+
   try {
     full = await chatTextStream(
       turn.messages,
@@ -490,7 +539,8 @@ export async function handleChatStream(req: ChatRequest, res: Response): Promise
       },
       (delta) => {
         if (firstTokenMs === undefined) firstTokenMs = Date.now() - tLlm;
-        send('delta', { t: delta });
+        const visible = filter.push(delta);
+        if (visible) send('delta', { t: visible });
       },
       // 思考链：原始推理逐字推给前端（默认折叠，她自己决定要不要看）
       (t) => {
@@ -506,6 +556,15 @@ export async function handleChatStream(req: ChatRequest, res: Response): Promise
   }
 
   const llmMs = Date.now() - tLlm;
+
+  /* 标签收尾：剩下的正文补发出去，标签丢掉，状态结算 */
+  try {
+    const tail = filter.flush();
+    if (tail.text) send('delta', { t: tail.text });
+  } catch {
+    /* 过滤器没东西就算了 */
+  }
+  full = (await applyAffectFromReply(full)).text;
 
   // 流式已经吐出去了，收不回来；但必须让前端和她知道"这条里有记不清的成分"。
   const check = detectFabrication(full, turn.contextText);

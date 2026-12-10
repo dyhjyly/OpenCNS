@@ -1,6 +1,7 @@
 import type { RecallCandidate } from '../memory/recall/index.js';
 import type { ActorNames } from './store.js';
 import { getSetting } from '../settings/index.js';
+import { affectProtocol } from '../affect/engine.js';
 
 /**
  * 对话侧的提示词。
@@ -21,7 +22,9 @@ export function buildIdentityPrompt(actors: ActorNames): string {
   /* 她在设置里自己写的那段，接在身份提示词末尾（越靠后权重越高） */
   const extra = String(getSetting('prompt.extra', '') ?? '').trim();
   const tail = extra ? `\n\n━━━━━━━━━━ 她另外交代的 ━━━━━━━━━━\n\n${extra}` : '';
-  return `${IDENTITY_BODY(actors)}${tail}`;
+  /* 情绪协议是固定文本，接在最后 —— 只进一次缓存前缀，之后每轮都复用 */
+  const affectStable = affectProtocol();
+  return `${IDENTITY_BODY(actors)}${tail}${affectStable ? `\n\n${affectStable}` : ''}`;
 }
 
 function IDENTITY_BODY(actors: ActorNames): string {
@@ -139,6 +142,8 @@ export interface ContextBlockInput {
   timeline?: string[];
   /** 此刻的欲望底色 */
   driveHints?: string[];
+  /** 这一轮的心境背景（affect/engine.ts 生成，一次性） */
+  affect?: string;
 }
 
 /** 动态上下文：现在是几点、这一轮该想起什么、此刻是什么底色 */
@@ -170,6 +175,10 @@ export function buildContextBlock(input: ContextBlockInput): string {
       '',
     );
   }
+
+  if (input.affect && input.affect.trim()) {
+    parts.push('【你此刻的心境】', '（这是你自己刚才的状态，不是她说的。可以不理它，也可以让它影响语气。）', input.affect, '');
+}
 
   if (parts.length === 0) return '';
 
