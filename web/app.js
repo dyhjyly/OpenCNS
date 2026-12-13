@@ -1230,6 +1230,34 @@ async function pageMoments() {
       toast(on ? '点右上角的 × 删除' : '', 1600);
     });
   }
+  main.querySelectorAll('[data-purge]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      if (b.dataset.armed !== '1') {
+        b.dataset.armed = '1';
+        b.textContent = '确认删除？';
+        setTimeout(() => {
+          if (b.dataset.armed === '1') { b.dataset.armed = ''; b.textContent = '删掉'; }
+        }, 4000);
+        return;
+      }
+      b.disabled = true;
+      try {
+        await api(`/memory/purges/${b.dataset.purge}/approve`, { method: 'POST' });
+        toast('删掉了', 1200);
+        pageMemoryReview(status);
+      } catch (err) { toast('失败：' + err.message, 2400); b.disabled = false; }
+    }));
+
+  main.querySelectorAll('[data-keep]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        await api(`/memory/purges/${b.dataset.keep}/keep`, { method: 'POST' });
+        toast('留下了', 1200);
+        pageMemoryReview(status);
+      } catch (err) { toast('失败：' + err.message, 2400); b.disabled = false; }
+    }));
+
   main.querySelectorAll('[data-del]').forEach((b) =>
     b.addEventListener('click', async () => {
       if (!confirm('删掉这条动态？')) return;
@@ -1539,10 +1567,34 @@ async function pageMemoryReview(status = 'pending') {
     /* 读不到就不显示这一段 */
   }
 
+  // 待删清单：剪枝超过 90 天、从没被想起、也没被钉住的（要她逐条确认才真删）
+  let purges = { count: 0, items: [] };
+  try {
+    purges = await api('/memory/purges');
+  } catch {
+    /* 读不到就不显示 */
+  }
+
   const kindName = { episode: '一段对话', semantic: '一件事', experience: '他的经历', reflection: '他的想法' };
   const viaName = { save_memory: '对话里记的', nightly: '凌晨写的' };
 
   main.innerHTML = `
+    ${purges.count > 0 ? `
+      <div class="mrv-sec">
+        <div class="mrv-sec-title">待删（${purges.count} 条）<span class="mrv-hint">剪枝超过 90 天、从没被想起、也没被钉住</span></div>
+        <p class="mrv-hint">这些已经不再参与回忆了。删掉就真的没了，留着也只是占地方。</p>
+        <div class="purge-list">
+          ${purges.items.map((x) => `
+            <div class="purge-row">
+              <div class="purge-body">${esc(String(x.content).slice(0, 160))}</div>
+              <div class="purge-meta">${esc(x.kind)} · 重要度 ${x.importance.toFixed(2)} · ${x.ingestedAt ? esc(String(x.ingestedAt).slice(0, 10)) : "日期不详"}</div>
+              <div class="purge-act">
+                <button class="mini ghost" data-keep="${x.id}">留下</button>
+                <button class="mini" data-purge="${x.id}">删掉</button>
+              </div>
+            </div>`).join("")}
+        </div>
+      </div>` : ""}
   <div class="mrv">
     <div class="subhead"><button class="mini" id="rvBack">← 记忆库</button><span>记忆审核</span></div>
 

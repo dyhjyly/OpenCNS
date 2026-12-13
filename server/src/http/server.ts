@@ -715,6 +715,41 @@ export function startHttpServer(): Server {
   });
 
   /* ─── 记忆整理 ─── */
+  app.get('/memory/purges', requireToken, async (_req, res) => {
+    try {
+      const { listPurgeCandidates, pendingPurgeCount } = await import('../memory/purge.js');
+      const [items, count] = await Promise.all([listPurgeCandidates(), pendingPurgeCount()]);
+      return res.json({ ok: true, count, items });
+    } catch (err) {
+      log.error('读待删清单失败', errFields(err));
+      return res.status(500).json(errFields(err));
+    }
+  });
+
+  app.post('/memory/purges/:id/approve', requireToken, async (req, res) => {
+    try {
+      const { approvePurge } = await import('../memory/purge.js');
+      const r = await approvePurge(String(req.params.id));
+      if (!r.ok) return res.status(404).json({ error: 'not_found' });
+      return res.json({ ok: true, deleted: r.deleted });
+    } catch (err) {
+      log.error('删除记忆失败', errFields(err));
+      return res.status(500).json(errFields(err));
+    }
+  });
+
+  app.post('/memory/purges/:id/keep', requireToken, async (req, res) => {
+    try {
+      const { keepPurge } = await import('../memory/purge.js');
+      const r = await keepPurge(String(req.params.id));
+      if (!r.ok) return res.status(404).json({ error: 'not_found' });
+      return res.json({ ok: true });
+    } catch (err) {
+      log.error('保留记忆失败', errFields(err));
+      return res.status(500).json(errFields(err));
+    }
+  });
+
   app.get('/memory/review', requireToken, async (req, res) => {
     try {
       const { listForReview, reviewStats } = await import('../memory/review.js');

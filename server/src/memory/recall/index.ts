@@ -375,17 +375,31 @@ export async function recall(userMessage: string, opts: { limit?: number } = {})
   }
 
   // 合并去重
-  const merged = new Map<string, { row: Row; routes: string[]; similarity: number }>();
+  /*
+   * 合并去重。
+   *
+   * **文本相似度只认三条路**：semantic / keyword / bm25 —— 它们的分数是一个量纲（0~1，
+   * 越高越像）。
+   * emotion / association / recency / content 这几条路本来就不是"像不像"，
+   * 它们给 1.00 只说明"情绪坐标一样"或"权重乘出来是 1"，不代表内容相关。
+   *
+   * 踩过的坑：这几条路的 1.00 被当成 similarity 的最高值混进排序，
+   * 于是"晚上想吃什么"召回了一条讲前端光效的记忆，还排在第一位。
+   */
+  const TEXT_ROUTES = new Set(['semantic', 'keyword', 'bm25']);
+  const merged = new Map<string, { row: Row; routes: string[]; similarity: number; textSim: number }>();
   const add = (rows: Row[], route: string) => {
     for (const row of rows) {
       if (!row.content?.trim()) continue;
       const sim = typeof row.similarity === 'number' && Number.isFinite(row.similarity) ? row.similarity : 0;
+      const isText = TEXT_ROUTES.has(route);
       const existing = merged.get(row.id);
       if (existing) {
         existing.routes.push(route);
         existing.similarity = Math.max(existing.similarity, sim);
+        if (isText) existing.textSim = Math.max(existing.textSim, sim);
       } else {
-        merged.set(row.id, { row, routes: [route], similarity: sim });
+        merged.set(row.id, { row, routes: [route], similarity: sim, textSim: isText ? sim : 0 });
       }
     }
   };
@@ -406,14 +420,14 @@ export async function recall(userMessage: string, opts: { limit?: number } = {})
   const now = Date.now();
   let droppedByCooldown = 0;
   const candidates: RecallCandidate[] = [];
-  for (const { row, routes, similarity } of merged.values()) {
+  for (const { row, routes, similarity, textSim } of merged.values()) {
     const cooling = Boolean(row.cooldown_until && new Date(row.cooldown_until).getTime() > now);
     if (cooling && !explicit) {
       droppedByCooldown++;
       continue;
     }
     const score =
-      0.55 * similarity +
+      0.55 * textSim +
       0.25 * (row.importance ?? 0.5) +
       0.12 * recencyScore(row.ingested_at) +
       0.08 * Math.min(1, routes.length / 3) +
@@ -429,7 +443,7 @@ export async function recall(userMessage: string, opts: { limit?: number } = {})
       importance: row.importance,
       event_time: row.event_time,
       ingested_at: row.ingested_at,
-      similarity: similarity || null,
+      similarity: textSim || null,
       score: Number(score.toFixed(4)),
       routes,
     });
@@ -491,11 +505,24 @@ export async function recall(userMessage: string, opts: { limit?: number } = {})
    *   always        每次都裁决（质量最好，最贵）
    */
   const judgeMode = String(getSetting('recall.judge', 'never'));
-  const MIN_SCORE_NO_JUDGE = 0.3;
+  /*
+   * 门槛。0.3 太低 —— 那个数基本等于"只要被搜到就算"，
+   * 因为光是重要度+时间就能凑出 0.3。
+   */
+  const MIN_SCORE_NO_JUDGE = 0.42;
 
   const takeByScore = (rows: RecallCandidate[]) => {
     const strong = rows.filter(
-      (c) => (c.similarity ?? 0) >= 0.55 || c.importance >= 0.75 || c.score >= MIN_SCORE_NO_JUDGE,
+      /*
+       * 弱相关不进前 3：
+       *   · 文本相似度 0.62 以上算真像；
+       *   · 0.55 以上且被两条路同时命中，也算；
+       *   · 只有"非常重要 + 分数够"才给例外（免得钉住的 5.23 那类被挡掉）。
+       */
+      (c: RecallCandidate) =>
+        (c.similarity ?? 0) >= 0.62 ||
+        ((c.similarity ?? 0) >= 0.55 && (c.routes?.length ?? 0) >= 2) ||
+        (c.importance >= 0.85 && c.score >= MIN_SCORE_NO_JUDGE),
     );
     return strong.slice(0, MAX_RECALLED);
   };

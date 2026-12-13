@@ -144,6 +144,16 @@ function buildJobs(): JobDefinition[] {
       },
     },
     {
+      // 真删除的待审清单：每周扫一次，够条件的列出来等她确认（不自动删）
+      key: 'memory_purge_scan',
+      kind: 'maintenance',
+      everyMs: 7 * 24 * 60 * 60_000,
+      async run() {
+        const { collectPurgeCandidates } = await import('../memory/purge.js');
+        await collectPurgeCandidates();
+      },
+    },
+    {
       // M5：去重。向量找候选、LLM 做判定，合并保留信息量大的那条
       key: 'dedupe',
       kind: 'maintenance',
