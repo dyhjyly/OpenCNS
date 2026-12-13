@@ -47,7 +47,7 @@ export async function collectPurgeCandidates(): Promise<number> {
       where m.state = 'pruned'
         and m.recall_count = 0
         and m.pinned = false
-        and m.updated_at < now() - make_interval(days => $1::int)
+        and coalesce(m.resolved_at, m.ingested_at) < now() - make_interval(days => $1::int)
         and not exists (
           select 1 from memory_purges p where p.memory_id = m.id and p.status = 'pending'
         )
