@@ -114,6 +114,14 @@ export async function bm25Search(query: string, limit = 12): Promise<Bm25Hit[]> 
   const max = top[0]?.raw ?? 0;
   if (max <= 0) return [];
 
-  log.debug('BM25 命中', { docs: N, hits: top.length, top: Number(max.toFixed(2)) });
-  return top.map((x) => ({ id: x.id, score: x.raw / max, raw: x.raw }));
+  /*
+   * 归一化别用 x/max。
+   *
+   * x/max 会把"这轮最像的那条"永远抬到 1.0 —— 哪怕它其实一点都不像。
+   * 召回里 1.00 就是这么来的："晚上想吃什么"把一条讲前端光效的记忆排到了第一。
+   *
+   * 改成按绝对强度压：raw/(raw+8)。raw=2 → 0.2，raw=6 → 0.43，raw=16 → 0.67。
+   * 这样"最像"不再等于"很像"。
+   */
+  return top.map((x) => ({ id: x.id, score: x.raw / (x.raw + 8), raw: x.raw }));
 }

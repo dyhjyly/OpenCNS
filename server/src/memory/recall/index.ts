@@ -520,8 +520,8 @@ export async function recall(userMessage: string, opts: { limit?: number } = {})
        *   · 只有"非常重要 + 分数够"才给例外（免得钉住的 5.23 那类被挡掉）。
        */
       (c: RecallCandidate) =>
-        (c.similarity ?? 0) >= 0.62 ||
-        ((c.similarity ?? 0) >= 0.55 && (c.routes?.length ?? 0) >= 2) ||
+        (c.similarity ?? 0) >= 0.6 ||
+        ((c.similarity ?? 0) >= 0.52 && (c.routes?.length ?? 0) >= 2) ||
         (c.importance >= 0.85 && c.score >= MIN_SCORE_NO_JUDGE),
     );
     return strong.slice(0, MAX_RECALLED);
