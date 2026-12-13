@@ -229,7 +229,10 @@ async function settleAffectFromAnalyzer(
    */
   if (!ev.a) {
     const strong = state.moodIntensity >= 70;
-    if (ev.f === 'intimacy' || ev.e === 'resolved' || (ev.f === 'closeness' && strong)) {
+    // 已经在余韵里就别再"重新开一次"——每次都开会把欲望一直钉在高位（实测两轮就 80/0）
+    const already = state.afterglowUntil !== null && Date.now() < state.afterglowUntil;
+    const newFocus = ev.f !== undefined && ev.f !== state.desireFocus;
+    if (!already && (ev.f === 'intimacy' || ev.e === 'resolved' || (newFocus && ev.f === 'closeness' && strong))) {
       ev.a = '1';
     }
   }
