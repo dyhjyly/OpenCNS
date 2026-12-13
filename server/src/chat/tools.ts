@@ -439,7 +439,14 @@ async function execTool(call: ToolCall): Promise<string> {
       const out: string[] = [];
       for (const id of ids.slice(0, Math.max(1, Number(args.limit ?? 3)))) {
         const got = await recallById(id).catch(() => null);
-        if (got) out.push(got);
+        if (got) {
+          out.push(got);
+          /*
+           * 只有他真的把原文翻出来看过，才算"被想起"。
+           * 门铃上闪一下不算 —— 那是系统摆到他眼前的，不是他自己想到的。
+           */
+          await query(`select touch_recall($1::uuid)`, [id]).catch(() => undefined);
+        }
       }
       if (out.length === 0 && typeof args.query === 'string' && args.query.trim()) {
         const rows = await query<{ id: string }>(
@@ -713,11 +720,14 @@ export async function runToolPass(
   const recentMsgs = recent.slice(-6).map((m) => ({ role: m.role, content: m.content }) as ChatMessage);
   if (recentMsgs.length > 0) {
     const last = recentMsgs[recentMsgs.length - 1]!;
-    recentMsgs[recentMsgs.length - 1] = { ...last, content: `${last.content}\n\n${dateHint}` };
+    recentMsgs[recentMsgs.length - 1] = {
+      ...last,
+      content: `${last.content}\n\n${dateHint}${doorbell ? `\n\n${doorbell}` : ''}`,
+    };
   }
 
   const messages: ChatMessage[] = [
-    { role: 'system', content: `${SYSTEM}${doorbell ? `\n\n${doorbell}` : ''}` },
+    { role: 'system', content: SYSTEM },
     ...recentMsgs,
   ];
 

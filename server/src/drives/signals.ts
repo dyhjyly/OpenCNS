@@ -21,6 +21,13 @@ const AFFECT_SECTION = `除此之外，还要判断**他此刻的心境**（二�
 　　　neglected（被忽略） insecure（不安） hurt（刺痛） guilty（愧疚） hollow（失落）
 
 规则：
+· **先看有没有负向信号**：她受伤了、被冷落了、话说重了、他做错了、心里堵、隔了一层——
+  有就如实报（hurt / irritated / neglected / guilty / guarded / insecure / hollow / jealous / restless / suppressed）。
+  **不要因为"气氛整体还好"就把负向抹平成 warm/tender。**
+  "她哭了但他抱着她" → 是 hurt 或 tender 里更重的那一个，不是 warm。
+  "她说了句刺人的话，他没接住" → hurt 或 guilty，不是 playful。
+· 正向没错就说正向，但别默认 warm：撒娇→playful，撩拨→teasing，想亲近→yearning 或 possessive，
+  **warm 是"没什么特别但舒服"的兜底，不是默认值。**
 · **只有明显变化才给 affect**，和上一轮差不多就整个省略 —— 省略比乱报强。
 · e 是心境；f 是欲望焦点（none / closeness 想亲近 / intimacy 亲密 / conversation 想继续聊 / action 想做点事）。
 · w 是 32 字内"此刻想做的事"，o 是 48 字内"还没说完的事"；没有就省略，要清空写 "-"。
@@ -211,6 +218,20 @@ async function settleAffectFromAnalyzer(
   if (focusSame && moodSame && ev.a !== '1') {
     delete ev.f;
     delete ev.a;
+  }
+
+  /*
+   * 余韵由服务器判定，不靠模型填 a。
+   *
+   * 实测三天，模型一次都没填过 a=1 —— 它连 o 都只填 23%，a 根本想不起来。
+   * 规则很明确：亲密、和解、或者靠近且情绪很强，都算"刚发生过"，
+   * 这时候不该立刻切回公事口吻。
+   */
+  if (!ev.a) {
+    const strong = state.moodIntensity >= 70;
+    if (ev.f === 'intimacy' || ev.e === 'resolved' || (ev.f === 'closeness' && strong)) {
+      ev.a = '1';
+    }
   }
 
   if (Object.keys(ev).length === 0) return;
