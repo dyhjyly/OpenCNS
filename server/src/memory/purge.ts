@@ -51,7 +51,7 @@ export async function collectPurgeCandidates(): Promise<number> {
         and not exists (
           select 1 from memory_purges p where p.memory_id = m.id and p.status = 'pending'
         )
-     returning m.id`,
+     returning id`,
     [PURGE_AFTER_DAYS],
   );
   if (rows.length > 0) log.info('列进待删清单', { count: rows.length });
