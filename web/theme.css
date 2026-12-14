@@ -1425,3 +1425,28 @@ body.mom-manage .mom-item { padding-top: 26px }
   gap: 8px;
   justify-content: flex-end;
 }
+
+/* ─── 待删区块（记忆审核页里，必须在 .mrv 内部才滚得动） ────────── */
+.mrv-sec {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin: 0 0 14px;
+  background: color-mix(in srgb, var(--bg2) 60%, transparent);
+}
+.mrv-sec-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--f-title);
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--accent);
+}
+.mrv-hint {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 4px 0 0;
+}

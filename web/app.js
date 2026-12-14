@@ -1579,24 +1579,25 @@ async function pageMemoryReview(status = 'pending') {
   const viaName = { save_memory: '对话里记的', nightly: '凌晨写的' };
 
   main.innerHTML = `
-    ${purges.count > 0 ? `
-      <div class="mrv-sec">
-        <div class="mrv-sec-title">待删（${purges.count} 条）<span class="mrv-hint">剪枝超过 90 天、从没被想起、也没被钉住</span></div>
-        <p class="mrv-hint">这些已经不再参与回忆了。删掉就真的没了，留着也只是占地方。</p>
-        <div class="purge-list">
-          ${purges.items.map((x) => `
-            <div class="purge-row">
-              <div class="purge-body">${esc(String(x.content).slice(0, 160))}</div>
-              <div class="purge-meta">${esc(x.kind)} · 重要度 ${x.importance.toFixed(2)} · ${x.ingestedAt ? esc(String(x.ingestedAt).slice(0, 10)) : "日期不详"}</div>
-              <div class="purge-act">
-                <button class="mini ghost" data-keep="${x.id}">留下</button>
-                <button class="mini" data-purge="${x.id}">删掉</button>
-              </div>
-            </div>`).join("")}
-        </div>
-      </div>` : ""}
   <div class="mrv">
     <div class="subhead"><button class="mini" id="rvBack">← 记忆库</button><span>记忆审核</span></div>
+
+      ${purges.count > 0 ? `
+        <div class="mrv-sec">
+          <div class="mrv-sec-title">待删（${purges.count} 条）<span class="mrv-hint">剪枝超过 90 天、从没被想起、也没被钉住</span></div>
+          <p class="mrv-hint">这些已经不再参与回忆了。删掉就真的没了，留着也只是占地方。</p>
+          <div class="purge-list">
+            ${purges.items.map((x) => `
+              <div class="purge-row">
+                <div class="purge-body">${esc(String(x.content).slice(0, 160))}</div>
+                <div class="purge-meta">${esc(x.kind)} · 重要度 ${x.importance.toFixed(2)} · ${x.ingestedAt ? esc(String(x.ingestedAt).slice(0, 10)) : "日期不详"}</div>
+                <div class="purge-act">
+                  <button class="mini ghost" data-keep="${x.id}">留下</button>
+                  <button class="mini" data-purge="${x.id}">删掉</button>
+                </div>
+              </div>`).join("")}
+          </div>
+        </div>` : ""}
 
     <details class="mrv-fmt">
       <summary>他存记忆的格式（哪里不对可以直接在下面改）</summary>
