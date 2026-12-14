@@ -1230,33 +1230,6 @@ async function pageMoments() {
       toast(on ? '点右上角的 × 删除' : '', 1600);
     });
   }
-  main.querySelectorAll('[data-purge]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      if (b.dataset.armed !== '1') {
-        b.dataset.armed = '1';
-        b.textContent = '确认删除？';
-        setTimeout(() => {
-          if (b.dataset.armed === '1') { b.dataset.armed = ''; b.textContent = '删掉'; }
-        }, 4000);
-        return;
-      }
-      b.disabled = true;
-      try {
-        await api(`/memory/purges/${b.dataset.purge}/approve`, { method: 'POST' });
-        toast('删掉了', 1200);
-        pageMemoryReview(status);
-      } catch (err) { toast('失败：' + err.message, 2400); b.disabled = false; }
-    }));
-
-  main.querySelectorAll('[data-keep]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      b.disabled = true;
-      try {
-        await api(`/memory/purges/${b.dataset.keep}/keep`, { method: 'POST' });
-        toast('留下了', 1200);
-        pageMemoryReview(status);
-      } catch (err) { toast('失败：' + err.message, 2400); b.disabled = false; }
-    }));
 
   main.querySelectorAll('[data-del]').forEach((b) =>
     b.addEventListener('click', async () => {
@@ -1678,6 +1651,34 @@ async function pageMemoryReview(status = 'pending') {
             </div>` : ''}
         </section>`).join('')}
   </div>`;
+
+  main.querySelectorAll('[data-purge]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      if (b.dataset.armed !== '1') {
+        b.dataset.armed = '1';
+        b.textContent = '确认删除？';
+        setTimeout(() => {
+          if (b.dataset.armed === '1') { b.dataset.armed = ''; b.textContent = '删掉'; }
+        }, 4000);
+        return;
+      }
+      b.disabled = true;
+      try {
+        await api(`/memory/purges/${b.dataset.purge}/approve`, { method: 'POST' });
+        toast('删掉了', 1200);
+        pageMemoryReview(status);
+      } catch (err) { toast('失败：' + err.message, 2400); b.disabled = false; }
+    }));
+
+  main.querySelectorAll('[data-keep]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        await api(`/memory/purges/${b.dataset.keep}/keep`, { method: 'POST' });
+        toast('留下了', 1200);
+        pageMemoryReview(status);
+      } catch (err) { toast('失败：' + err.message, 2400); b.disabled = false; }
+    }));
 
   const back = $('#rvBack');
   if (back) back.addEventListener('click', () => go('memory'));
