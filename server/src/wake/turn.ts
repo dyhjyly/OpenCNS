@@ -5,7 +5,6 @@ import { buildIdentityPrompt } from '../chat/prompt.js';
 import { getActorNames } from '../chat/store.js';
 import { loadContextHistory } from '../chat/context.js';
 import { appendMessage } from '../chat/store.js';
-import { postFromWake } from '../social/moments.js';
 import { renderNowBlock, getNowSnapshot } from '../time/clock.js';
 import type { WakeSignals } from './decide.js';
 
@@ -39,10 +38,13 @@ const WAKE_RULES = `
 你可以：
 · 什么都不做，继续安静待着 —— 只输出 [安静]
 · 给她发一条消息 —— 直接写要说的话，不要加任何标记
-· 发一条朋友圈 —— 用 [发动态] 开头，后面写正文
+
+**下一次什么时候醒，你自己定**：
+· 在最后单独写一行：[下次醒来 90分钟] 或 [下次醒来 明天 08:30]（也可以写 [下次醒来 3小时]）
+· 不写的话，就按平常的间隔（2 小时）来
+· 最早 10 分钟后，最晚一天内
 
 **你手上有工具，可以自己用**：
-· 翻朋友圈（get_moments）、看她的动态、给她留言
 · mcp__ 开头的那些是外面接进来的服务（查资料、看天气之类），你想用就用
 · 想不起来什么就去 recall_memory 翻
 用不用、用哪个，你自己定。没人要求你每次都说点什么 ——
@@ -68,6 +70,79 @@ function stripMarkers(text: string): string {
     .trim();
 }
 
+/* ─────────── 他自己定下一次醒来时间 ─────────── */
+
+/** 他结束一次醒来时，可以单独写一行 [下次醒来 90分钟] / [下次醒来 明天 08:30] */
+const NEXT_WAKE_RE = /[\[【]\s*(?:下次醒来|下次醒|再醒(?:来)?)\s*([^\]】]{1,40})[\]】]/u;
+
+export function parseWakeTime(raw: string): number | null {  const nowMs = Date.now();
+  const s = raw.trim();
+
+  let m = /^(\d+)\s*分钟$/.exec(s);
+  if (m) return nowMs + Number(m[1]) * 60_000;
+
+  m = /^(\d+(?:\.\d+)?)\s*(?:个)?小时$/.exec(s);
+  if (m) return nowMs + Math.round(Number(m[1]) * 3_600_000);
+
+  const shanghai = (y: number, mo: number, d: number, h: number, mi: number): number => {
+    // 按上海时间拼 datetime，转成毫秒
+    const utc = Date.UTC(y, mo - 1, d, h - 8, mi);
+    return utc;
+  };
+
+  const now = new Date(nowMs + 8 * 3_600_000); // 上海时间
+  const y = now.getUTCFullYear();
+  const mo0 = now.getUTCMonth() + 1;
+  const d0 = now.getUTCDate();
+
+  // 明天 HH:MM
+  m = /^明天\s*(\d{1,2})[:：](\d{2})$/.exec(s);
+  if (m) {
+    const t = shanghai(y, mo0, d0 + 1, Number(m[1]), Number(m[2]));
+    return t > nowMs ? t : null;
+  }
+
+  // MM-DD HH:MM
+  m = /^(\d{1,2})[-/](\d{1,2})\s+(\d{1,2})[:：](\d{2})$/.exec(s);
+  if (m) {
+    const t = shanghai(y, Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]));
+    return t > nowMs ? t : null;
+  }
+
+  // HH:MM（今天或明天）
+  m = /^(\d{1,2})[:：](\d{2})$/.exec(s);
+  if (m) {
+    let t = shanghai(y, mo0, d0, Number(m[1]), Number(m[2]));
+    if (t <= nowMs) t = shanghai(y, mo0, d0 + 1, Number(m[1]), Number(m[2]));
+    return t;
+  }
+
+  return null;
+}
+
+/**
+ * 抠出 [下次醒来 …] 并写进设置。
+ * 没写 → 什么都不动（由默认间隔决定）。
+ */
+export async function applyNextWake(text: string): Promise<string> {
+  const m = NEXT_WAKE_RE.exec(text);
+  if (!m) return text;
+  const raw = m[1]!.trim();
+  const t = parseWakeTime(raw);
+  if (t) {
+    const nowMs = Date.now();
+    const clamped = Math.min(nowMs + 24 * 3_600_000, Math.max(nowMs + 10 * 60_000, t));
+    try {
+      const { setSetting } = await import('../settings/index.js');
+      await setSetting('wake.next_at', new Date(clamped).toISOString());
+      log.info('他自己定了下次醒来的时间', { raw, at: new Date(clamped).toISOString() });
+    } catch (err) {
+      log.warn('写下次醒来时间失败', { error: (err as Error).message });
+    }
+  }
+  return text.replace(NEXT_WAKE_RE, '').trim();
+}
+
 export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome> {
   const actors = await getActorNames();
 
@@ -86,25 +161,15 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
     .catch(() => '');
 
   /*
-   * 朋友圈：**直接摆给他看**，不指望他自己去查。
-   *
-   * 她的实测："睡前专门发了一条朋友圈，他应该是没有看到。"
-   * 原因是他手上虽然有了工具，但环境说明里没有任何"有新动态"的线索，
-   * 工具路由自然没理由去翻。这里直接把最近 24 小时的朋友圈贴出来 ——
-   * 一条 SQL 的事，比让他调工具又快又稳。
+   * 凌晨写给自己的纸条：醒来第一件事把它递过去。
+   * 只递一次 —— 读到了就置成 delivered，下次醒来不再重复。
    */
-  const moments = await many<{ author: string; content: string; at: Date | string }>(
-    `select author, content, created_at as at
-       from moments
-      where deleted_at is null and created_at > now() - interval '30 hours'
-      order by created_at desc limit 4`,
-  ).catch(() => []);
-  const momentLines = moments.map((m) => {
-    const d = new Date(m.at);
-    const hm = `${String(d.getMonth() + 1)}/${String(d.getDate())} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    const who = m.author === 'self' ? '我' : '她';
-    return `· [${hm}] ${who}：${m.content.replace(/\s+/g, ' ').slice(0, 90)}`;
-  });
+  const selfNote = await one<{ id: string; content: string; created_at: string }>(    `select id::text, content, created_at
+       from self_notes
+      where status = 'open'
+      order by created_at desc
+      limit 1`,
+  ).catch(() => null);
 
   // 他手上有什么外部工具：说清楚，他才知道可以自己用
   const mcpBrief = await many<{ name: string; tools: unknown }>(
@@ -113,18 +178,6 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
   const mcpLines = mcpBrief
     .map((s) => `· ${s.name}：${(Array.isArray(s.tools) ? s.tools : []).map((t: { name?: string }) => t.name).filter(Boolean).slice(0, 6).join(' / ') || '（没列出来）'}`)
     .filter(Boolean);
-
-  /*
-   * 凌晨写给自己的纸条：醒来第一件事把它递过去。
-   * 只递一次 —— 读到了就置成 delivered，下次醒来不再重复。
-   */
-  const selfNote = await one<{ id: string; content: string; created_at: string }>(
-    `select id::text, content, created_at
-       from self_notes
-      where status = 'open'
-      order by created_at desc
-      limit 1`,
-  ).catch(() => null);
 
   // 环境说明：用 user 身份塞一句，等于"世界在跟他说话"，不是她在说
   const envNote = [
@@ -137,7 +190,6 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
 【你此刻的心境】
 ${affectBlock}` : '',
     selfNote ? `\n【你昨晚写给自己的纸条】\n${selfNote.content.trim()}\n（这是你自己写的，不是她说的。）` : '',
-    momentLines.length ? `\n【最近的朋友圈】\n${momentLines.join('\n')}` : '',
     mcpLines.length ? `\n【你可以调的外部工具】\n${mcpLines.join('\n')}` : '',
     WAKE_RULES,
   ]
@@ -156,15 +208,7 @@ ${affectBlock}` : '',
 
   /*
    * 醒来也给他一次"自己去取"的机会。
-   *
-   * 她的两个要求：
-   *   1. "现在唤醒他，完全不使用朋友圈了" —— 以前醒来会翻朋友圈、留言；
-   *      rewrite 之后只在提示词里提了一句"可以发动态"，他既看不到朋友圈，
-   *      也没有工具可用。
-   *   2. "每次唤醒时告诉他 mcp 服务器也可自主选择调用"。
-   *
-   * 所以这里跑一次工具路由 —— 他能翻朋友圈、查记忆、调 MCP。
-   * 拿到什么就贴在环境说明后面，再让他决定说不说话。
+   * 跑一次工具路由 —— 他能查记忆、调 MCP。拿到什么就贴在环境说明后面，再决定说不说话。
    */
   let toolBlock = '';
   try {
@@ -212,6 +256,9 @@ ${affectBlock}` : '',
     return { decision: 'stay_quiet', actions: [], message: null, momentId: null, experienceId: null, modelCalls: 1 };
   }
 
+  /* 他可以在结尾写一行 [下次醒来 …]，定了就按他定的时间走；没写就还用原来的 2 小时间隔 */
+  reply = await applyNextWake(reply);
+
   /* 纸条已经递到眼前（不管他这次说不说话），标记为已看，别下次再塞一遍 */
   if (selfNote) {
     await query(`update self_notes set status = 'delivered', delivered_at = now() where id = $1::uuid`, [
@@ -235,26 +282,7 @@ ${affectBlock}` : '',
     return outcome;
   }
 
-  // 2) 发动态
-  if (/^\s*[\[【]\s*发动态\s*[\]】]/u.test(reply)) {
-    const body = stripMarkers(reply);
-    if (body.length >= 4) {
-      try {
-        const id = await postFromWake({ content: body });
-        if (id) {
-          outcome.decision = 'post';
-          outcome.actions = ['post'];
-          outcome.momentId = id;
-          log.info('他发了条动态', { id });
-        }
-      } catch (err) {
-        log.warn('发动态失败', { error: (err as Error).message });
-      }
-    }
-    return outcome;
-  }
-
-  // 3) 给她发消息
+  // 2) 给她发消息
   const text = stripMarkers(reply);
   if (text.length === 0) return outcome;
 

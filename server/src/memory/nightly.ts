@@ -192,10 +192,19 @@ async function runEveningReview(today: string): Promise<void> {
 
   if (fresh.length === 0 && stale.length === 0) return;
 
+  /*
+   * 候选池。**按"已经见证过几天"排**，最接近立住的排前面。
+   *
+   * 踩过的坑：原来是按 created_at desc limit 5 —— 每晚都只有最新 5 条能给到模型，
+   * 一条候选要凑够 3 个不同日期，就必须连着三晚都落在前 5 里，几乎不可能。
+   * 结果 136 条候选里只有 1 条立住（11-22 那条）。
+   */
   const pending = await many<{ id: string; content: string; witness_count: number }>(
     `select id::text, left(content, 120) as content,
             jsonb_array_length(witness_days) as witness_count
-       from insights where status = 'candidate' order by created_at desc limit 5`,
+       from insights where status = 'candidate'
+      order by witness_count desc, last_witnessed_at desc nulls last, created_at desc
+      limit 5`,
   ).catch(() => []);
 
   const parts: string[] = [];

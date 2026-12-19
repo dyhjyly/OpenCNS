@@ -4,7 +4,6 @@ import { healthContextLines } from '../health/metrics.js';
 import { sleepContext, listSleep } from '../health/sleep.js';
 import { cycleContextLines, listDailyStates } from '../calendar/index.js';
 import { getMemoryItem } from '../memory/starmap.js';
-import { listMoments } from '../social/moments.js';
 import { query } from '../db/pool.js';
 
 /**
@@ -148,17 +147,6 @@ const TOOLS: ToolDef[] = [
   {
     type: 'function',
     function: {
-      name: 'get_moments',
-      description: '看你们的朋友圈：最近的动态、她给你的评论、他回过的话。她没提就别查。',
-      parameters: {
-        type: 'object',
-        properties: { limit: { type: 'integer', description: '最多几条，默认 6' } },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
       name: 'web_search',
       description:
         '上网搜。她问到眼下的、你不可能知道的事（新闻、天气、价格、某个东西是什么、哪家店、某个人最近怎样）就用它，'
@@ -271,7 +259,6 @@ const SYSTEM = `你叫江瑜。下面是她刚说的话，可能还有一声"门
 · recall_memory —— 取某段记忆的原文（门铃响了、你也确实想知道细节时用，别猜内容）
 · read_persona —— 只有她明确问起你自己的设定、或你确实需要确认时才用；平时不主动翻
 · recall_timeline —— 读更早的周记 / 月档（上下文只带最近两周）
-· get_moments —— 看朋友圈
 · get_sleep / get_health / get_cycle / get_daily_state —— 她记的睡眠 / 身体 / 经期 / 每日状态
 · web_search —— 上网搜（她问到眼下的、你不可能知道的事：新闻、天气、价格、某个东西是什么，先搜再答，别凭印象编）
 · web_fetch —— 打开一个网页读正文（她给了链接，或者搜到的那条值得细看）
@@ -464,17 +451,6 @@ async function execTool(call: ToolCall): Promise<string> {
       return out.length ? out.join('\n\n') : '（没找到对应的记忆）';
     }
 
-    case 'get_moments': {
-      const list = await listMoments(Math.min(20, Math.max(1, Number(args.limit ?? 6))));
-      if (list.length === 0) return '（朋友圈还是空的）';
-      return list
-        .map((m) => {
-          const who = m.author === 'self' ? '你' : '她';
-          const cs = m.comments.map((c) => `    ${c.author === 'self' ? '你' : '她'}：${c.content}`).join('\n');
-          return `· ${String(m.createdAt).slice(0, 16).replace('T', ' ')} ${who}：${m.content}${cs ? `\n${cs}` : ''}`;
-        })
-        .join('\n');
-    }
 
     case 'get_sleep': {
       const rows = await listSleep(Math.min(30, Math.max(1, days)));
@@ -812,7 +788,6 @@ function labelOf(name: string): string {
     case 'write_insight': return '你写下的那句';
     case 'witness_insight': return '你记的一次见证';
     case 'get_insights': return '你自己想明白过的事';
-    case 'get_moments': return '朋友圈';
     case 'get_sleep': return '她记的睡眠';
     case 'get_health': return '她记的身体数据';
     case 'get_cycle': return '她记的经期';

@@ -170,23 +170,15 @@ export async function getMindPanel(): Promise<MindPanel> {
       ? Math.round((((byKey.get('urge_to_speak')?.value ?? 0) + (byKey.get('urge_to_make')?.value ?? 0)) / 2) * 100)
       : null;
 
-  // 真心话：他自己最近写下的那句话（动态优先，其次醒来的经历）
+  // 真心话：他自己最近写下的那句话（醒来的经历）
   let truth: MindPanel['truth'] = null;
   try {
-    const m = await one<{ content: string; created_at: string }>(
-      `select content, created_at from moments
-        where author = 'self' and deleted_at is null
-        order by created_at desc limit 1`,
+    const e = await one<{ content: string; ingested_at: string }>(
+      `select content, ingested_at from memory_items
+        where kind = 'experience' and origin = 'auto' and state = 'active'
+        order by ingested_at desc limit 1`,
     );
-    if (m) truth = { text: m.content, at: m.created_at, kind: '动态' };
-    else {
-      const e = await one<{ content: string; ingested_at: string }>(
-        `select content, ingested_at from memory_items
-          where kind = 'experience' and origin = 'auto' and state = 'active'
-          order by ingested_at desc limit 1`,
-      );
-      if (e) truth = { text: e.content, at: e.ingested_at, kind: '醒来时写的' };
-    }
+    if (e) truth = { text: e.content, at: e.ingested_at, kind: '醒来时写的' };
   } catch (err) {
     log.warn('读真心话失败', errFields(err));
   }

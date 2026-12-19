@@ -4,7 +4,6 @@ import { log, errFields } from '../logger.js';
 import { many } from '../db/pool.js';
 import { chatText, chatTextStream, type ChatMessage, type ContentPart } from '../llm/client.js';
 import { readTextUpload, readUpload } from './uploads.js';
-import { recentPats } from '../social/moments.js';
 import { buildDoorbell } from '../memory/doorbell.js';
 import { renderPersona, listPersonaTitles } from '../persona/index.js';
 import { runToolPass } from './tools.js';
@@ -227,18 +226,6 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
    * · 睡眠 —— 她自己手动记，他想看就用 get_sleep 查
    * 这两块以前每轮都注入，现在一行都不注入。
    */
-
-  // 拍一拍是"刚刚发生的事件"，不是旧料，留着（否则拍给空气）
-  const pats = await recentPats(30).catch(() => []);
-  if (pats.length > 0) {
-    const lines = pats
-      .filter((p) => p.from === 'human')
-      .map((p) => `· 她刚才拍了拍你${p.suffix ? `，${p.suffix}` : ''}`);
-    if (lines.length > 0) {
-      const block = ['【她刚拍了拍你】', ...lines].join('\n');
-      contextBlock = contextBlock ? `${contextBlock}\n\n${block}` : block;
-    }
-  }
 
   /*
    * 他醒来做过的事**不再单列在背景里**。

@@ -123,7 +123,6 @@ const TABS = [
   { id: 'home', label: '主页', icon: 'home' },
   { id: 'chat', label: '聊天', icon: 'chat' },
   { id: 'memory', label: '记忆库', icon: 'memory' },
-  { id: 'moments', label: '朋友圈', icon: 'moments' },
   { id: 'wake', label: '醒来房间', icon: 'wake' },
   { id: 'tools', label: '工具', icon: 'tools' },
   { id: 'settings', label: '设置', icon: 'settings' },
@@ -181,13 +180,13 @@ function closeDrawer() {
 function setHeader(page) {
   const isHome = page === 'home';
   $('#back').hidden = isHome;
-  // 那颗小圆现在到处都在：点它开抽屉（在聊天页长按它是拍一拍）
+  // 那颗小圆现在到处都在：点它开抽屉
   $('#headSlot').hidden = false;
   $('#headSlot').classList.toggle('as-menu', true);
   if (!isHome) {
     const t = TABS.find((x) => x.id === page);
     $('#greet').textContent = page === 'chat' ? '聊天' : t ? t.label : '';
-    $('#stamp').textContent = page === 'chat' ? '长按头像是拍一拍' : '';
+    $('#stamp').textContent = '';
   }
   const sub = $('#drawerSub');
   if (sub) {
@@ -246,8 +245,7 @@ async function pageHome(fresh = false) {
       d === 'reach_out' ? '他找过你' :
       d === 'own_work' ? '他做了点自己的事' :
       d === 'rest' ? '他歇了一会儿' :
-      d === 'read_notes' ? '他翻了翻旧便签' :
-      d === 'hide_surprise' ? '他藏了个惊喜' : '他安静待着';
+      d === 'read_notes' ? '他翻了翻旧便签' : '他安静待着';
     notices.push({ mark: '☾', title: '醒来房间', desc: label });
   }
   if (data.pendingOutbox > 0) {
@@ -728,19 +726,6 @@ async function pageChat() {
     }
   });
 
-  // 长按头部那颗小圆 = 拍一拍（聊天页才生效）
-  function doPat() {
-    const suffix = localStorage.getItem('pat.suffix') || '';
-    void api('/pat', {
-      method: 'POST',
-      body: JSON.stringify({ from: 'human', suffix, sessionId: store.session }),
-    })
-      .then(() => addMeta(`你拍了拍江瑜${suffix ? `，${suffix}` : ''}`))
-      .catch((err) => toast('拍拍失败：' + err.message, 2400));
-    if (navigator.vibrate) navigator.vibrate(12);
-  }
-  // 启动时挂的处理器在别的作用域，用这个把手伸进来
-  window.__pat = doPat;
 
 
 
@@ -867,14 +852,6 @@ async function pageSettings() {
           <option value="off" ${!store.thinking ? 'selected' : ''}>完全隐藏</option>
         </select>
       </div>
-      <div class="row">
-        <span class="k">拍一拍后缀</span>
-        <input type="text" id="patSuffix" style="width:132px;text-align:right"
-               value="${esc(localStorage.getItem('pat.suffix') || '')}" placeholder="说：在的" />
-      </div>
-      <p style="font-size:var(--fs-small);color:var(--muted);margin:8px 0 0">
-        聊天页双击左上角那颗小圆，就是拍一拍。
-      </p>
     </section>
 
     <section class="card ornate">
@@ -946,10 +923,6 @@ async function pageSettings() {
   $('#thinking').addEventListener('change', (e) => {
     store.thinking = e.target.value === 'on';
     toast(store.thinking ? '思考链：显示（折叠）' : '思考链：已隐藏');
-  });
-  $('#patSuffix').addEventListener('change', (e) => {
-    localStorage.setItem('pat.suffix', e.target.value.trim());
-    toast('拍一拍后缀已保存', 1400);
   });
   const installBtn = $('#installBtn');
   if (installBtn) installBtn.addEventListener('click', () => promptInstall());
@@ -1140,183 +1113,6 @@ async function pageSettings() {
   });
 }
 
-/* ─────────── 朋友圈 ─────────── */
-/**
- * 朋友圈只有他能发。
- * 她只能看、点赞、评论 —— 评论会回到他那里（对话上下文 + 一张便签）。
- */
-async function pageMoments() {
-  const main = $('#main');
-  main.innerHTML = '<div class="empty">加载中…</div>';
-
-  let list;
-  try {
-    const r = await api('/moments?limit=40');
-    // 全部显示（历史里有她早先发的），但界面**不再提供发布入口** —— 只有他能发
-    list = r.moments;
-  } catch (err) {
-    main.innerHTML = `<div class="empty">读不到（${esc(err.message)}）</div>`;
-    return;
-  }
-
-  const whoName = (w) => (w === 'self' ? '江瑜' : '我');
-
-  const fmtTime = (iso) => {
-    const d = new Date(iso);
-    const now = new Date();
-    const hm = hhmm(d);
-    if (d.toDateString() === now.toDateString()) return hm;
-    const days = Math.floor((now - d) / 86400000);
-    if (days === 1) return `昨天 ${hm}`;
-    if (days < 7) return `${days} 天前 ${hm}`;
-    return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
-  };
-
-  main.innerHTML = `
-    <div class="mom-head">
-      <span class="caps">两个人的朋友圈</span>
-      <button class="mini ghost" id="momManage" style="margin-left:auto">管理</button>
-      <button class="mini" id="momRefresh">刷新</button>
-    </div>
-
-    <div class="card ornate mom-compose">
-      <textarea id="momText" rows="2" placeholder="写点什么…（只有你们两个人看得见）"></textarea>
-      <div class="mom-compose-bar">
-        <button class="mini" id="momImg">图片</button>
-        <span id="momAttach" class="mom-attach"></span>
-        <button class="mini" id="momPost" style="margin-left:auto">发给他看</button>
-      </div>
-      <input type="file" id="momFile" accept="image/*" multiple hidden />
-    </div>
-
-    <div id="momFeed">
-      ${list.length === 0
-        ? `<div class="soon"><span class="em">moment</span><p>他还没发过动态。<br/>等他下次醒来做点什么，可能就会出现在这里。</p></div>`
-        : list.map((m) => `
-          <article class="card ornate mom-item">
-            ${m.author === 'self' ? `<button class="mom-del" data-del="${m.id}" aria-label="删除这条">×</button>` : ''}
-            <div class="mom-top">
-              <span class="mom-who">${whoName(m.author)}</span>
-              ${m.mood ? `<span class="mom-mood">${esc(m.mood)}</span>` : ''}
-              <span class="mom-time">${fmtTime(m.createdAt)}</span>
-            </div>
-            <div class="mom-body">${esc(m.content)}</div>
-            ${m.images.length ? `<div class="att-row">${m.images.map((i) => `<img src="${API}/upload/${i.id}" alt="${esc(i.name || '')}" loading="lazy" />`).join('')}</div>` : ''}
-            <div class="mom-actions">
-              <button class="mom-like ${m.likes.includes('human') ? 'on' : ''}" data-id="${m.id}">
-                ${m.likes.includes('human') ? '♥' : '♡'} ${m.likes.length || ''}
-              </button>
-              <button class="mom-cmt" data-id="${m.id}">评论 ${m.comments.length || ''}</button>
-            </div>
-            ${m.comments.length ? `<div class="mom-comments">
-              ${m.comments.map((c) => `<div class="mom-cmt-row"><b>${c.author === 'self' ? '江瑜' : '我'}</b>${esc(c.content)}</div>`).join('')}
-            </div>` : ''}
-          </article>`).join('')}
-    </div>
-  `;
-
-  $('#momRefresh').addEventListener('click', () => pageMoments());
-
-  /*
-   * 管理：把他发过的动态列出来，不要的可以删。
-   * 她想清掉"不重要"的那部分，所以删除只是软删（deleted_at），库里还留得住。
-   */
-  const manageBtn = $('#momManage');
-  if (manageBtn) {
-    manageBtn.addEventListener('click', () => {
-      const on = document.body.classList.toggle('mom-manage');
-      manageBtn.textContent = on ? '完成' : '管理';
-      manageBtn.classList.toggle('ghost', !on);
-      toast(on ? '点右上角的 × 删除' : '', 1600);
-    });
-  }
-
-  main.querySelectorAll('[data-del]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      if (!confirm('删掉这条动态？')) return;
-      try {
-        await api(`/moments/${b.dataset.del}`, { method: 'DELETE' });
-        toast('删了', 1200);
-        pageMoments();
-      } catch (err) {
-        toast('删除失败：' + err.message, 2400);
-      }
-    }));
-
-  // 她也能发 —— 他下次醒来会在房间里看到
-  let momImages = [];
-  const attachBox = $('#momAttach');
-  const fileInput = $('#momFile');
-  const renderAttach = () => {
-    attachBox.innerHTML = momImages
-      .map((i, n) => `<span class="chip">🖼 ${esc(i.name || '图片')}<button data-n="${n}">×</button></span>`)
-      .join('');
-    attachBox.querySelectorAll('button').forEach((b) =>
-      b.addEventListener('click', () => { momImages.splice(Number(b.dataset.n), 1); renderAttach(); }));
-  };
-
-  $('#momImg').addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', async () => {
-    const files = Array.from(fileInput.files || []);
-    fileInput.value = '';
-    if (!files.length) return;
-    toast('上传中…', 1200);
-    for (const raw of files) {
-      try {
-        const f = await shrinkImage(raw);
-        const up = await api('/upload', {
-          method: 'POST',
-          body: JSON.stringify({ name: f.name, mime: f.type || 'application/octet-stream', dataBase64: await fileToBase64(f) }),
-        });
-        momImages.push({ id: up.id, name: up.name, mime: up.mime });
-      } catch (err) {
-        toast('上传失败：' + err.message, 2600);
-      }
-    }
-    renderAttach();
-  });
-
-  $('#momPost').addEventListener('click', async () => {
-    const text = $('#momText').value.trim();
-    if (!text && momImages.length === 0) return toast('写点什么');
-    try {
-      await api('/moments', {
-        method: 'POST',
-        body: JSON.stringify({ content: text, author: 'human', images: momImages }),
-      });
-      toast('发了，他下次醒来会看到', 2000);
-      pageMoments();
-    } catch (err) {
-      toast('发布失败：' + err.message, 2600);
-    }
-  });
-
-  main.querySelectorAll('.mom-like').forEach((b) =>
-    b.addEventListener('click', async () => {
-      try {
-        await api(`/moments/${b.dataset.id}/like`, {
-          method: 'POST',
-          body: JSON.stringify({ author: 'human' }),
-        });
-        pageMoments();
-      } catch (err) { toast('失败：' + err.message); }
-    }));
-
-  main.querySelectorAll('.mom-cmt').forEach((b) =>
-    b.addEventListener('click', async () => {
-      const text = prompt('想对他说什么');
-      if (!text || !text.trim()) return;
-      try {
-        await api(`/moments/${b.dataset.id}/comments`, {
-          method: 'POST',
-          body: JSON.stringify({ content: text, author: 'human' }),
-        });
-        toast('评论了，他下次醒来会看到', 2000);
-        pageMoments();
-      } catch (err) { toast('评论失败：' + err.message); }
-    }));
-}
-
 /* ─────────── 醒来房间 ─────────── */
 const DECISION_TEXT = {
   reach_out: '他主动找了你',
@@ -1324,22 +1120,14 @@ const DECISION_TEXT = {
   rest: '他回去睡了一会儿',
   stay_quiet: '他只是安静待着',
   read_notes: '他翻了翻自己的东西',
-  hide_surprise: '他藏了个惊喜',
-  social: '他在朋友圈动了动',
   mixed: '他做了几件事',
 };
 
 const ACTION_TEXT = {
   reach_out: '给你发了消息',
   work: '做了自己的事',
-  post: '发了条动态',
-  comment: '评论了你',
-  like: '给你点了赞',
-  pat: '拍了拍你',
   read_notes: '翻了便签',
-  read_moments: '看了看朋友圈',
   rest: '回去睡了',
-  hide_surprise: '藏了个惊喜',
   stay_quiet: '什么也没做',
 };
 
@@ -1374,16 +1162,6 @@ async function pageWake() {
         <span>真的醒来 ${r.counts.decided} 次</span>
         <span>零成本跳过 ${r.counts.skipped} 次</span>
       </div>`, true)}
-
-    ${r.surprises.length ? roomSec('惊喜', '已解开',
-      r.surprises.map((s) => `<div class="moment-note">${esc(s.content)}</div>`).join(''), true) : ''}
-
-    ${r.lockedSurprises > 0 ? roomSec('还有惊喜没到时间', `${r.lockedSurprises}`,
-      '<p style="font-size:var(--fs-small);color:var(--muted);margin:0">他藏起来的，到时间自己会解开。</p>', false) : ''}
-
-    ${r.pats && r.pats.length ? roomSec('他拍了拍你', `${r.pats.length} 次`,
-      r.pats.map((p) => `<div class="wake-row"><div class="wake-when">${fmt(p.at)}</div>
-        <div class="wake-what">拍了你一下${p.suffix ? '，' + esc(p.suffix) : ''}</div></div>`).join(''), false) : ''}
 
     ${r.notes.length ? roomSec('他的便签', `${r.notes.length}`,
       r.notes.map((n) => `<div class="moment-note small">${esc(n.content)}</div>`).join(''), false) : ''}
@@ -3026,7 +2804,6 @@ const PAGES = {
   home: pageHome,
   chat: pageChat,
   memory: pageMemory,
-  moments: pageMoments,
   wake: pageWake,
   tools: pageTools,
   settings: pageSettings,
@@ -3208,40 +2985,18 @@ async function promptInstall() {
   if (mask) mask.addEventListener('click', () => closeDrawer());
 
   /*
-   * 左上角那颗小圆：点一下开/关抽屉，长按 600ms 在聊天页是拍一拍。
-   *
-   * 挂在启动时、只挂一次。
-   * 之前误挂在 pageChat 里，结果只有聊天页能开抽屉，其它页面点了没反应。
+   * 左上角那颗小圆：点一下开/关抽屉。
+   * 挂在启动时、只挂一次 —— 之前误挂在 pageChat 里，结果只有聊天页能开抽屉。
    */
   const avatarBtn = $('#headSlot');
   if (avatarBtn) {
     avatarBtn.style.cursor = 'pointer';
-    let holdTimer = 0;
-    let longPressed = false;
-
-    avatarBtn.addEventListener('pointerdown', () => {
-      longPressed = false;
-      holdTimer = window.setTimeout(() => {
-        longPressed = true;
-        if (currentPage === 'chat' && typeof window.__pat === 'function') {
-          window.__pat();
-          if (navigator.vibrate) navigator.vibrate(16);
-        }
-      }, 600);
-    });
-    avatarBtn.addEventListener('pointerup', () => window.clearTimeout(holdTimer));
-    avatarBtn.addEventListener('pointercancel', () => window.clearTimeout(holdTimer));
-    avatarBtn.addEventListener('pointerleave', () => window.clearTimeout(holdTimer));
-
     avatarBtn.addEventListener('click', () => {
-      if (longPressed) {
-        longPressed = false;
-        return;
-      }
       if (drawerOpen) closeDrawer();
       else openDrawer();
     });
   }
+
 
   window.addEventListener('hashchange', () => {
     const page = location.hash.replace('#', '') || 'home';

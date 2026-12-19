@@ -60,15 +60,6 @@ export async function selfActivityLines(hours = 24): Promise<string[]> {
   }
 
   try {
-    const moments = await many<{ content: string; created_at: string }>(
-      `select content, created_at from moments
-        where author = 'self' and deleted_at is null and created_at > now() - interval '1 day'
-        order by created_at desc limit 1`,
-    );
-    for (const m of moments) {
-      const text = m.content.replace(/\s+/g, ' ').slice(0, 30);
-      lines.push(`· 发过一条动态：「${text}」`);
-    }
   } catch {
     /* 无所谓 */
   }

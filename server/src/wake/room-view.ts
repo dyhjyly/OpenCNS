@@ -24,10 +24,6 @@ export interface WakeRoomEntry {
 export interface WakeRoomView {
   entries: WakeRoomEntry[];
   notes: { id: string; kind: string; content: string; expiresAt: string | null }[];
-  surprises: { id: string; content: string; revealAt: string; revealed: boolean }[];
-  lockedSurprises: number;
-  /** 他拍拍她的记录 */
-  pats: { at: string; suffix: string | null }[];
   weeks: { start: string; end: string; content: string }[];
   insights: { id: string; content: string; status: string; witnessCount: number }[];
   counts: { wakes: number; decided: number; skipped: number };
@@ -88,30 +84,6 @@ export async function getWakeRoom(limit = 20): Promise<WakeRoomView> {
       order by created_at desc limit 12`,
   );
 
-  const surprises = await many<{
-    id: string;
-    content: string;
-    reveal_at: string;
-    revealed_at: string | null;
-  }>(
-    `select id, content, reveal_at, revealed_at
-       from surprises
-      where cancelled_at is null
-      order by reveal_at asc`,
-  );
-
-  const now = Date.now();
-  const visible: WakeRoomView['surprises'] = [];
-  let locked = 0;
-  for (const s of surprises) {
-    const due = new Date(s.reveal_at).getTime() <= now;
-    if (!due) {
-      locked++;
-      continue;
-    }
-    visible.push({ id: s.id, content: s.content, revealAt: s.reveal_at, revealed: Boolean(s.revealed_at) });
-  }
-
   const counts = await one<{ wakes: number; decided: number; skipped: number }>(
     `select count(*)::int as wakes,
             count(*) filter (where decision is not null)::int as decided,
@@ -119,11 +91,6 @@ export async function getWakeRoom(limit = 20): Promise<WakeRoomView> {
        from wake_log`,
   );
 
-  const pats = await many<{ at: string; suffix: string | null }>(
-    `select created_at as at, suffix from pats
-      where from_who = 'self'
-      order by created_at desc limit 10`,
-  ).catch(() => []);
 
   /*
    * 2026-11-30：日记取消，这里不再产出 diaries。
@@ -134,9 +101,6 @@ export async function getWakeRoom(limit = 20): Promise<WakeRoomView> {
   return {
     entries,
     notes: notes.map((n) => ({ id: n.id, kind: n.kind, content: n.content, expiresAt: n.expires_at })),
-    surprises: visible,
-    lockedSurprises: locked,
-    pats,
     weeks: await many<{ start: string; end: string; content: string }>(
       `select period_start::text as start, period_end::text as end, content
          from timeline_periods where kind = 'week'
