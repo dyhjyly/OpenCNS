@@ -79,7 +79,18 @@ export async function getTimelineLines(): Promise<string[]> {
       lines.push(`${previous.period_start.slice(5)}~${previous.period_end.slice(5)}：${clip(previous.content, 220)}`);
     }
 
-    // 更早的周记不展开也不提（她定的：上下文里只要前两周）；要用就 recall_timeline
+    // 更早的不展开，只报个数（让她知道还有，要看就去查）
+    const hiddenWeeks = weeks.length - (latest ? (previous ? 2 : 1) : 0);
+    const olderMonths = months.length;
+    if (hiddenWeeks + olderMonths > 0) {
+      const bits: string[] = [];
+      if (hiddenWeeks) bits.push(`${hiddenWeeks} 段周记`);
+      if (olderMonths) {
+        const oldest = months[months.length - 1];
+        bits.push(`${olderMonths} 个月档${oldest ? `（最早 ${oldest.period_start.slice(0, 7)}）` : ''}`);
+      }
+      lines.push(`再往前还有 ${bits.join('、')}——要看就用 recall_timeline，别凭印象说。`);
+    }
   } catch (err) {
     log.warn('时间树读取失败（不影响对话）', { error: (err as Error).message });
     return [];
