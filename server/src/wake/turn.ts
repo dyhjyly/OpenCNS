@@ -40,9 +40,11 @@ const WAKE_RULES = `
 · 给她发一条消息 —— 直接写要说的话，不要加任何标记
 
 **下一次什么时候醒，你自己定**：
-· 在最后单独写一行：[下次醒来 90分钟] 或 [下次醒来 明天 08:30]（也可以写 [下次醒来 3小时]）
+· 在最后单独写一行：[下次醒来 90分钟｜理由：她今晚加班，想问她到家没]
+· 理由要写清楚（为什么要这个时间醒），会留在闹钟上 —— 到点时你会看到它，她说话时她也能看到
 · 不写的话，就按平常的间隔（2 小时）来
 · 最早 10 分钟后，最晚一天内
+· 时间也可以写 [下次醒来 明天 08:30｜理由：……] 或 [下次醒来 3小时｜理由：……]
 
 **你手上有工具，可以自己用**：
 · mcp__ 开头的那些是外面接进来的服务（查资料、看天气之类），你想用就用
@@ -72,8 +74,8 @@ function stripMarkers(text: string): string {
 
 /* ─────────── 他自己定下一次醒来时间 ─────────── */
 
-/** 他结束一次醒来时，可以单独写一行 [下次醒来 90分钟] / [下次醒来 明天 08:30] */
-const NEXT_WAKE_RE = /[\[【]\s*(?:下次醒来|下次醒|再醒(?:来)?)\s*([^\]】]{1,40})[\]】]/u;
+/** 他结束一次醒来时，可以单独写一行 [下次醒来 90分钟｜理由：…] */
+const NEXT_WAKE_RE = /[\[【]\s*(?:下次醒来|下次醒|再醒(?:来)?)\s*([^\]】]{1,120})[\]】]/u;
 
 export function parseWakeTime(raw: string): number | null {  const nowMs = Date.now();
   const s = raw.trim();
@@ -128,14 +130,22 @@ export async function applyNextWake(text: string): Promise<string> {
   const m = NEXT_WAKE_RE.exec(text);
   if (!m) return text;
   const raw = m[1]!.trim();
-  const t = parseWakeTime(raw);
+  // 「90分钟｜理由：…」——竖线前面是时间，后面是理由
+  const parts = raw.split(/[｜|]/);
+  const timePart = (parts[0] ?? '').replace(/^理由[:：]?.*$/, '').trim();
+  const reason = parts.slice(1).join('｜').replace(/^理由[:：]\s*/, '').trim();
+  const t = parseWakeTime(timePart);
   if (t) {
     const nowMs = Date.now();
     const clamped = Math.min(nowMs + 24 * 3_600_000, Math.max(nowMs + 10 * 60_000, t));
     try {
-      const { setSetting } = await import('../settings/index.js');
-      await setSetting('wake.next_at', new Date(clamped).toISOString());
-      log.info('他自己定了下次醒来的时间', { raw, at: new Date(clamped).toISOString() });
+      const { setAlarm } = await import('./alarm.js');
+      await setAlarm(new Date(clamped).toISOString(), reason);
+      log.info('他自己定了下次醒来的时间', {
+        raw: timePart,
+        reason: reason || '（没写理由）',
+        at: new Date(clamped).toISOString(),
+      });
     } catch (err) {
       log.warn('写下次醒来时间失败', { error: (err as Error).message });
     }
@@ -159,6 +169,29 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
       return affectBackground(await loadAffect(), Date.now());
     })
     .catch(() => '');
+
+  /*
+   * 他自己定的闹钟到了（理由一起递）。
+   * 读出来之后立刻清掉 —— 这次回复里他再定的新闹钟才不会被覆盖。
+   */
+  let alarmNote = '';
+  try {
+    const { currentAlarm, alarmTimeText, clearAlarm } = await import('./alarm.js');
+    const a = currentAlarm();
+    // 只有真到了才算"到了"（手动强制叫醒时，闹钟可能还在未来，那就不动它）
+    if (a && a.atMs <= Date.now()) {
+      alarmNote = [
+        '【你自己定的闹钟到了】',
+        `时间：${alarmTimeText(a.atMs)}`,
+        a.reason ? `理由：${a.reason}` : '（当时没写理由）',
+        '（这是你自己定的，不是她叫你的。）',
+      ].join('\n');
+      await clearAlarm();
+      log.info('他给自己定的闹钟到了', { reason: a.reason });
+    }
+  } catch {
+    /* 闹钟读不出来不影响 */
+  }
 
   /*
    * 凌晨写给自己的纸条：醒来第一件事把它递过去。
@@ -190,6 +223,7 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
 【你此刻的心境】
 ${affectBlock}` : '',
     selfNote ? `\n【你昨晚写给自己的纸条】\n${selfNote.content.trim()}\n（这是你自己写的，不是她说的。）` : '',
+    alarmNote ? `\n${alarmNote}` : '',
     mcpLines.length ? `\n【你可以调的外部工具】\n${mcpLines.join('\n')}` : '',
     WAKE_RULES,
   ]

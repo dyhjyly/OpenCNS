@@ -190,12 +190,18 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
   // 门铃：只给关键词和编号，不给内容。要看原文他自己用 recall_memory
   const doorbell = buildDoorbell(rec.recalled, text);
 
+  /* 他自己定的闹钟还没到 → 在对话里塞一张小纸条，让他决定关不关 */
+  const alarmNote = await import('../wake/alarm.js')
+    .then(({ alarmChatNote }) => alarmChatNote())
+    .catch(() => '');
+
   let contextBlock = buildContextBlock({
     timeline,
     driveHints,
     now: renderNowBlock(nowSnapshot),
     affect: affectBlock,
     doorbell: doorbell.block,
+    alarm: alarmNote,
   });
 
   // 人格底座只留门牌：内容按需用 read_persona 取，不再每轮念一遍
@@ -447,7 +453,28 @@ export async function handleChat(req: ChatRequest): Promise<ChatResponse> {
    */
   reply = (await applyAffectFromReply(reply)).text;
 
+  /* 他若在回复里写了 [关掉闹钟]，就真关掉，并把这个标记从正文里去掉 */
+  reply = (await applyAlarmFromReply(reply)).text;
+
   return finalizeTurn(turn, reply, { llmMs: Date.now() - tLlm });
+}
+
+/**
+ * 处理聊天里的 [关掉闹钟]。
+ * 她用说话的方式把闹钟"打断"时，让他自己决定这个闹钟还留不留。
+ */
+async function applyAlarmFromReply(raw: string): Promise<{ text: string; cancelled: boolean }> {
+  try {
+    const { stripAlarmCancel, clearAlarm } = await import('../wake/alarm.js');
+    const r = stripAlarmCancel(raw);
+    if (r.cancelled) {
+      await clearAlarm();
+      log.info('他把她说话时出现的闹钟关掉了');
+    }
+    return r;
+  } catch {
+    return { text: raw, cancelled: false };
+  }
 }
 
 /**
@@ -547,11 +574,17 @@ export async function handleChatStream(req: ChatRequest, res: Response): Promise
   /* 标签收尾：剩下的正文补发出去，标签丢掉，状态结算 */
   try {
     const tail = filter.flush();
-    if (tail.text) send('delta', { t: tail.text });
+    if (tail.text) {
+      const { stripAlarmCancel, clearAlarm } = await import('../wake/alarm.js');
+      const cleaned = stripAlarmCancel(tail.text);
+      if (cleaned.cancelled) await clearAlarm().catch(() => undefined);
+      if (cleaned.text) send('delta', { t: cleaned.text });
+    }
   } catch {
     /* 过滤器没东西就算了 */
   }
   full = (await applyAffectFromReply(full)).text;
+  full = (await applyAlarmFromReply(full)).text;
 
   // 流式已经吐出去了，收不回来；但必须让前端和她知道"这条里有记不清的成分"。
   const check = detectFabrication(full, turn.contextText);

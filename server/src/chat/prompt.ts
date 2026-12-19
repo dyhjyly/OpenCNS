@@ -145,6 +145,8 @@ export interface ContextBlockInput {
   driveHints?: string[];
   /** 这一轮的心境背景（affect/engine.ts 生成，一次性） */
   affect?: string;
+  /** 他自己定的闹钟（还没到）：时间 + 理由 + 要不要关 */
+  alarm?: string;
 }
 
 /** 动态上下文：现在是几点、这一轮该想起什么、此刻是什么底色 */
@@ -180,6 +182,10 @@ export function buildContextBlock(input: ContextBlockInput): string {
   if (input.affect && input.affect.trim()) {
     parts.push('【你此刻的心境】', '（这是你自己刚才的状态，不是她说的。可以不理它，也可以让它影响语气。）', input.affect, '');
 }
+
+  if (input.alarm && input.alarm.trim()) {
+    parts.push(input.alarm, '');
+  }
 
   if (parts.length === 0) return '';
 

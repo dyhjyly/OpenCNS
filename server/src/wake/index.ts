@@ -64,21 +64,6 @@ export async function runWakeCycle(opts: { force?: boolean } = {}): Promise<Wake
     return { skipped: true, skipReason: metronome.reason, metronome };
   }
 
-  /*
-   * 他自己定的醒来时间到了 → 用掉它。
-   * 这次醒来里他会再定下一次；不定就回到默认的 2 小时间隔。
-   */
-  if (metronome.due) {
-    try {
-      const { getSetting, setSetting } = await import('../settings/index.js');
-      if (getSetting('wake.next_at', '')) {
-        await setSetting('wake.next_at', '');
-      }
-    } catch {
-      /* 无所谓 */
-    }
-  }
-
   const signals = await computeSignals();
 
   // ---- 零成本跳过：不调用模型 ----
