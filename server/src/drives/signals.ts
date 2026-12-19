@@ -100,6 +100,8 @@ export async function processTurnSignals(herMessage: string, hisReply: string): 
         {
           role: 'user',
           content: [
+            `【他此刻的心境】${await currentMoodLine()}`,
+            '',
             `【她说的】\n${herMessage.slice(0, 1500)}`,
             '',
             `【他回的】\n${hisReply.slice(0, 1500)}`,
@@ -204,6 +206,15 @@ async function settleAffectFromAnalyzer(
   const state = await loadAffect();
 
   /*
+   * 同一个情绪又报了一次 —— 那不是"变了"，是"还没变"。
+   *
+   * 踩过的坑：分析模型每轮都报（540 轮报了 540 次），
+   * 同一情绪反复 +3/+8，强度一路顶到 100（现在 guilty 就是 100）。
+   * 它没看到"当前心境"，所以根本没法和上一轮比 —— 已经给它看了。
+   */
+  if (ev.e && ev.e === state.mood) delete ev.e;
+
+  /*
    * 防叠加。
    *
    * 原项目是"事件驱动"的：一场亲密只有一两次事件，所以 +12 那种幅度没事。
@@ -245,3 +256,22 @@ async function settleAffectFromAnalyzer(
 }
 
 
+
+
+
+/** 给分析模型看的当前心境一句话（拿不到就给个空） */
+async function currentMoodLine(): Promise<string> {
+  try {
+    const { loadAffect } = await import('../affect/store.js');
+    const { MOOD_LABELS } = await import('../affect/engine.js');
+    const s = await loadAffect();
+    const label = MOOD_LABELS[s.mood] ?? s.mood;
+    const parts = [`${label}（强度 ${Math.round(s.moodIntensity)}/100）`];
+    if (s.desireFocus && s.desireFocus !== 'none') parts.push(`焦点：${s.desireFocus}`);
+    if (s.want) parts.push(`念头：${s.want}`);
+    if (s.openLoop) parts.push(`未完：${s.openLoop}`);
+    return parts.join('；') + '。和这个一样就省略 e，只报真的变了的地方。';
+  } catch {
+    return '（读不到）';
+  }
+}

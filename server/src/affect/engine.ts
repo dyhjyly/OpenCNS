@@ -342,8 +342,9 @@ export function transitionAffect(
 
   const mood = ev.e;
   if (mood && (NEGATIVE_MOODS as readonly string[]).includes(mood)) {
+    // 同一个负向情绪再报：+3 就好（+8 会几轮就顶到 100）
     s.moodIntensity =
-      s.mood === mood ? s.moodIntensity + 8 : Math.max(s.moodIntensity, 58) + 12;
+      s.mood === mood ? s.moodIntensity + 3 : Math.max(s.moodIntensity, 58) + 12;
     s.restraint += CONSTRICTED_NEGATIVE.has(mood) ? 15 : 5;
     s.mood = mood as Mood;
   } else if (mood === 'calm') {
@@ -407,6 +408,17 @@ export function transitionAffect(
     ? 0
     : s.turnsSinceLastEvent + (interaction ? 1 : 0);
 
+
+  /*
+   * 正向情绪也要会退场。
+   *
+   * 原项目只有负向情绪会自动回 calm —— 正向的一旦被报上来，
+   * 就一直挂在那儿（所以"心疼""恶劣逗弄"能连着好几天）。
+   * 连着 6 轮没有任何新事件，就慢慢回到 calm。
+   */
+  if (s.turnsSinceLastEvent >= 6 && s.moodIntensity <= 52 && s.mood !== 'calm') {
+    s.mood = 'calm';
+  }
   if (interaction) s.lastInteractionAt = nowMs;
 
   // 欲望已经退下去、又好几轮没动静 → 焦点也撤掉，别一直挂着
