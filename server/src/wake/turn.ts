@@ -75,7 +75,7 @@ function stripMarkers(text: string): string {
 /* ─────────── 他自己定下一次醒来时间 ─────────── */
 
 /** 他结束一次醒来时，可以单独写一行 [下次醒来 90分钟｜理由：…] */
-const NEXT_WAKE_RE = /[\[【]\s*(?:下次醒来|下次醒|再醒(?:来)?)\s*([^\]】]{1,120})[\]】]/u;
+export const NEXT_WAKE_RE = /[\[【]\s*(?:下次醒来|下次醒|再醒(?:来)?)\s*([^\]】]{1,120})[\]】]/u;
 
 export function parseWakeTime(raw: string): number | null {  const nowMs = Date.now();
   const s = raw.trim();

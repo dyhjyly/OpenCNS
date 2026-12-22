@@ -66,8 +66,20 @@ export async function runWakeCycle(opts: { force?: boolean } = {}): Promise<Wake
 
   const signals = await computeSignals();
 
+  /*
+   * 他自己定的闹钟到点了 → 不管三信号高低都要叫醒他。
+   * 不然他认真定了一个"4 小时后醒"，到点时因为信号低被零成本跳过，
+   * 就等于闹钟没响 —— 这是他自己定的，不是节拍器随便找个时间。
+   */
+  const alarmDue = await import('./alarm.js')
+    .then(({ currentAlarm }) => {
+      const a = currentAlarm();
+      return Boolean(a && a.atMs <= Date.now());
+    })
+    .catch(() => false);
+
   // ---- 零成本跳过：不调用模型 ----
-  if (!opts.force && signals.wantHer < SIGNAL_FLOOR && signals.wantDo < SIGNAL_FLOOR) {
+  if (!opts.force && !alarmDue && signals.wantHer < SIGNAL_FLOOR && signals.wantDo < SIGNAL_FLOOR) {
     const wakeLogId = await recordWake({
       decision: null,
       skippedReason: '三信号都没起来，零成本跳过',

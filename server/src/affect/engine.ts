@@ -215,9 +215,20 @@ export class AffectStreamFilter {
       if (i >= 0) cut = Math.min(cut, i);
     }
 
-    // 也许只到了 "⟦" 或 "[" —— 也先扣住，等下一个字
-    const iBrace = Math.max(this.buf.lastIndexOf('⟦'), this.buf.lastIndexOf('['));
-    if (iBrace >= 0 && this.buf.length - iBrace <= 6) cut = Math.min(cut, iBrace);
+    /*
+     * 还没闭合的方括号/双括号标记也先扣住。
+     * 除了情绪标签，现在还有 [下次醒来 90分钟｜理由：…]、[关掉闹钟] 这类标记，
+     * 它们要在收尾时被程序吃掉，不能先闪到她屏幕上。
+     * 扣太久（超过 MAX_HOLD）说明不是标记，就当普通文本放出去。
+     */
+    const iOpen = Math.max(this.buf.lastIndexOf('⟦'), this.buf.lastIndexOf('['));
+    if (iOpen >= 0) {
+      const tail = this.buf.slice(iOpen);
+      const closed = tail.includes(']') || tail.includes('⟧');
+      if (!closed && this.buf.length - iOpen <= AffectStreamFilter.MAX_HOLD) {
+        cut = Math.min(cut, iOpen);
+      }
+    }
 
     // 扣太久了，说明它根本不是标签
     if (this.buf.length > AffectStreamFilter.MAX_HOLD && cut === this.buf.length) {

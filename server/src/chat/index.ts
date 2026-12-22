@@ -190,9 +190,9 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
   // 门铃：只给关键词和编号，不给内容。要看原文他自己用 recall_memory
   const doorbell = buildDoorbell(rec.recalled, text);
 
-  /* 他自己定的闹钟还没到 → 在对话里塞一张小纸条，让他决定关不关 */
+  /* 他自己定的闹钟：还没到就递时间+理由，没定就告诉他聊天里也能定 */
   const alarmNote = await import('../wake/alarm.js')
-    .then(({ alarmChatNote }) => alarmChatNote())
+    .then(({ alarmContextNote }) => alarmContextNote())
     .catch(() => '');
 
   let contextBlock = buildContextBlock({
@@ -456,7 +456,21 @@ export async function handleChat(req: ChatRequest): Promise<ChatResponse> {
   /* 他若在回复里写了 [关掉闹钟]，就真关掉，并把这个标记从正文里去掉 */
   reply = (await applyAlarmFromReply(reply)).text;
 
+  /* 聊天里他也能定下次醒来的时间：[下次醒来 90分钟｜理由：…] */
+  reply = await applyNextWakeFromReply(reply);
+
   return finalizeTurn(turn, reply, { llmMs: Date.now() - tLlm });
+}
+
+/** 聊天里定闹钟：抠出 [下次醒来 …] 写进设置，返回去掉标记后的正文 */
+async function applyNextWakeFromReply(raw: string): Promise<string> {
+  try {
+    const { applyNextWake } = await import('../wake/turn.js');
+    return await applyNextWake(raw);
+  } catch (err) {
+    log.warn('聊天里定闹钟失败（不影响回复）', errFields(err));
+    return raw;
+  }
 }
 
 /**
@@ -578,13 +592,17 @@ export async function handleChatStream(req: ChatRequest, res: Response): Promise
       const { stripAlarmCancel, clearAlarm } = await import('../wake/alarm.js');
       const cleaned = stripAlarmCancel(tail.text);
       if (cleaned.cancelled) await clearAlarm().catch(() => undefined);
-      if (cleaned.text) send('delta', { t: cleaned.text });
+      // [下次醒来 …] 这条标记也别发到屏幕上，交给下面的 applyNextWakeFromReply 处理
+      const { NEXT_WAKE_RE } = await import('../wake/turn.js');
+      const shown = cleaned.text.replace(NEXT_WAKE_RE, '').trim();
+      if (shown) send('delta', { t: shown });
     }
   } catch {
     /* 过滤器没东西就算了 */
   }
   full = (await applyAffectFromReply(full)).text;
   full = (await applyAlarmFromReply(full)).text;
+  full = await applyNextWakeFromReply(full);
 
   // 流式已经吐出去了，收不回来；但必须让前端和她知道"这条里有记不清的成分"。
   const check = detectFabrication(full, turn.contextText);

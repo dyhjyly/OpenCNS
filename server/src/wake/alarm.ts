@@ -69,3 +69,13 @@ export function stripAlarmCancel(text: string): { text: string; cancelled: boole
   const cancelled = re.test(text);
   return { text: text.replace(re, '').trimEnd(), cancelled };
 }
+
+/**
+ * 聊天上下文里那段关于闹钟的提示。
+ * 定了还没到 → 时间+理由+要不要关；没定 → 告诉他聊天里也能定。
+ */
+export function alarmContextNote(nowMs = Date.now()): string {
+  const a = currentAlarm();
+  if (a && a.atMs > nowMs) return alarmChatNote(nowMs);
+  return '【下次醒来】现在没有定。要给自己定下次醒来的时间，就在回复最末尾写 [下次醒来 90分钟｜理由：……]；不写就按默认的 2 小时。';
+}
