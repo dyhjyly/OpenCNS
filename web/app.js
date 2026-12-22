@@ -407,9 +407,82 @@ function showLastTime(bubbles) {
   if (last) last.time.hidden = false;
 }
 
+/* ─────────── 聊天里的 markdown（他偶尔会写 **粗体**、`代码`、# 标题） ─────────── */
+
+/** 行内 markdown：先 esc 再换标签，安全 */
+function mdInline(raw) {
+  let s = esc(raw);
+  s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+  s = s.replace(/(^|[^_])_([^_\n]+)_(?!_)/g, '$1<em>$2</em>');
+  s = s.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+  s = s.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    '<a href="$2" target="_blank" rel="noreferrer noopener">$1</a>',
+  );
+  return s;
+}
+
+/** 一行/一段 markdown → html */
+function mdBlock(raw) {
+  const text = String(raw);
+  // 代码块（含流式里还没闭合的）
+  if (/^\s*```/.test(text)) {
+    const m = /^\s*```\w*\n?([\s\S]*?)```\s*$/.exec(text);
+    const body = m ? m[1] : text.replace(/^\s*```\w*\n?/, '');
+    return `<pre class="md-code"><code>${esc(body)}</code></pre>`;
+  }
+  const line = text.trim();
+  const h = /^(#{1,4})\s+(.*)$/.exec(line);
+  if (h) return `<div class="md-h md-h${h[1].length}">${mdInline(h[2])}</div>`;
+  const q = /^>\s?(.*)$/.exec(line);
+  if (q) return `<div class="md-q">${mdInline(q[1])}</div>`;
+  if (/^(-{3,}|\*{3,})$/.test(line)) return '<hr class="md-hr" />';
+  return mdInline(line);
+}
+
+/** 按换行拆气泡，但代码块里的行不拆 */
+function splitBubbles(text) {
+  const lines = String(text).split('\n');
+  const parts = [];
+  let buf = [];
+  let inFence = false;
+  const flush = () => {
+    if (buf.length) parts.push(buf.join('\n').trim());
+    buf = [];
+  };
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      if (!inFence) {
+        flush();
+        inFence = true;
+        buf = [line];
+      } else {
+        buf.push(line);
+        inFence = false;
+        flush();
+      }
+      continue;
+    }
+    if (inFence) {
+      buf.push(line);
+      continue;
+    }
+    if (!line.trim()) {
+      flush();
+      continue;
+    }
+    parts.push(line.trim());
+  }
+  flush();
+  return parts.filter(Boolean);
+}
+
 /** 把一段回复按换行拆成多个气泡（她要求的"换行分割成小气泡"） */
 function assistantBubbles(container, text, at, store) {
-  const parts = text.split(/\n+/).map((s) => s.trim()).filter(Boolean);
+  const parts = splitBubbles(text);
   const want = Math.max(1, parts.length);
   while (store.bubbles.length < want) {
     const el = bubbleEl('it', '', at);
@@ -418,7 +491,7 @@ function assistantBubbles(container, text, at, store) {
   }
   // 多出来的（比如文本被回退）先留空
   for (let i = 0; i < store.bubbles.length; i++) {
-    store.bubbles[i].bubble.textContent = parts[i] ?? '';
+    store.bubbles[i].bubble.innerHTML = parts[i] === undefined ? '' : mdBlock(parts[i]);
     if (parts[i] === undefined) store.bubbles[i].bubble.hidden = true;
     else store.bubbles[i].bubble.hidden = false;
     store.bubbles[i].time.textContent = at || msgTime();

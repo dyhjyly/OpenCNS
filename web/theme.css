@@ -1450,3 +1450,41 @@ body.mom-manage .mom-item { padding-top: 26px }
   color: var(--muted);
   margin: 4px 0 0;
 }
+
+/* ─── 聊天里的 markdown（他写了 **粗体** / 代码 / 标题时别显示成带符号的原文） ─── */
+.msg code {
+  font-family: var(--f-body-en, ui-monospace, Menlo, Consolas, monospace);
+  font-size: 0.92em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bg2, #eee) 75%, transparent);
+}
+.msg pre.md-code {
+  margin: 4px 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg2, #eee) 80%, transparent);
+  overflow-x: auto;
+  white-space: pre;
+  font-size: 0.9em;
+  line-height: 1.55;
+}
+.msg pre.md-code code { padding: 0; background: none; }
+.msg .md-h { font-weight: 700; margin: 2px 0; }
+.msg .md-h1 { font-size: 1.22em; }
+.msg .md-h2 { font-size: 1.12em; }
+.msg .md-h3 { font-size: 1.05em; }
+.msg .md-h4 { font-size: 1em; }
+.msg .md-q {
+  border-left: 3px solid var(--line, #ccc);
+  padding-left: 9px;
+  color: var(--muted);
+}
+.msg .md-hr {
+  border: none;
+  border-top: 1px solid var(--line, #ccc);
+  margin: 6px 0;
+}
+.msg a { color: var(--accent); text-decoration: underline; }
+.msg.me code, .msg.me pre.md-code { background: color-mix(in srgb, #fff 22%, transparent); }
+.msg.me a { color: inherit; }
