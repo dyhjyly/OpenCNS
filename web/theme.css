@@ -40,13 +40,13 @@ body[data-theme="night"] {
   --line: #2A2A2A;
   --text: #E8E3DC;
   --muted: #9C8F86;
-  /* 浅色部分：暖棕（#A9826C，饱和度约 #CC7D5E 的一半）；深/浅两档由它调出来 */
-  --accent: #A9826C;
-  --accent-soft: #5E4638;
-  --accent-deep: #C39E87;
-  --wash1: rgba(169, 130, 108, 0.40);
+  /* 浅色部分：灰棕 #99806E（低饱和、低调）；深/浅两档由它调出来 */
+  --accent: #99806E;
+  --accent-soft: #56463C;
+  --accent-deep: #BEAD9E;
+  --wash1: rgba(153, 128, 110, 0.38);
   --wash2: rgba(60, 52, 72, 0.5);
-  --wash3: rgba(125, 100, 86, 0.35);
+  --wash3: rgba(118, 100, 88, 0.35);
   --shadow: 0 10px 30px -18px rgba(0, 0, 0, 0.9);
 }
 
@@ -64,22 +64,6 @@ body[data-theme="pinkblue"] {
   --wash2: rgba(168, 196, 224, 0.5);
   --wash3: rgba(255, 235, 240, 0.7);
   --shadow: 0 10px 30px -18px rgba(122, 90, 110, 0.35);
-}
-
-body[data-theme="star"] {
-  --bg: #0E090F;
-  --bg2: #171018;
-  --card: #1B1220;
-  --line: #2A2030;
-  --text: #F4EFEB;
-  --muted: #A295A8;
-  --accent: #B98B95;
-  --accent-soft: #382634;
-  --accent-deep: #D8B6BE;
-  --wash1: rgba(56, 38, 52, 0.85);
-  --wash2: rgba(40, 28, 60, 0.8);
-  --wash3: rgba(20, 12, 24, 0.9);
-  --shadow: 0 10px 30px -18px rgba(0, 0, 0, 1);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }

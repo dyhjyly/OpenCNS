@@ -26,7 +26,11 @@ const fmtShort = (iso) => {
 
 /* ─────────── 状态 ─────────── */
 const store = {
-  get theme() { return localStorage.getItem('theme') || 'warm'; },
+  get theme() {
+    const v = localStorage.getItem('theme') || 'warm';
+    // 星空主题已删，之前选过的自动换成夜间
+    return v === 'star' ? 'night' : v;
+  },
   set theme(v) { localStorage.setItem('theme', v); },
   get session() { return localStorage.getItem('chat.session') || null; },
   set session(v) { v ? localStorage.setItem('chat.session', v) : localStorage.removeItem('chat.session'); },
@@ -824,7 +828,6 @@ async function pageSettings() {
     { id: 'warm', label: '暖日', dot: '#FAF5EF' },
     { id: 'night', label: '夜间', dot: '#1E1E1E' },
     { id: 'pinkblue', label: '粉蓝', dot: '#F2C4D2' },
-    { id: 'star', label: '星空', dot: '#171018' },
   ];
 
   main.innerHTML = `
