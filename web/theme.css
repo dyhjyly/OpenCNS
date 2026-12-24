@@ -40,13 +40,13 @@ body[data-theme="night"] {
   --line: #2A2A2A;
   --text: #E8E3DC;
   --muted: #9C8F86;
-  /* 浅色部分：#CC917A 同色系，再降两档 → #8C6454；深/浅两档由它调出来 */
-  --accent: #8C6454;
-  --accent-soft: #46302A;
-  --accent-deep: #B48C7A;
-  --wash1: rgba(140, 100, 84, 0.36);
+  /* 浅色部分：亮度不动，往灰里收一点 → #846559；深/浅两档由它调出来 */
+  --accent: #846559;
+  --accent-soft: #45322C;
+  --accent-deep: #AB8E82;
+  --wash1: rgba(132, 101, 89, 0.36);
   --wash2: rgba(60, 52, 72, 0.5);
-  --wash3: rgba(96, 74, 64, 0.32);
+  --wash3: rgba(94, 78, 70, 0.32);
   --shadow: 0 10px 30px -18px rgba(0, 0, 0, 0.9);
 }
 
