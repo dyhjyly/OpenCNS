@@ -40,14 +40,30 @@ body[data-theme="night"] {
   --line: #2A2A2A;
   --text: #E8E3DC;
   --muted: #9C8F86;
-  /* 浅色部分：灰棕 #99806E（低饱和、低调）；深/浅两档由它调出来 */
-  --accent: #99806E;
-  --accent-soft: #56463C;
-  --accent-deep: #BEAD9E;
-  --wash1: rgba(153, 128, 110, 0.38);
+  /* 浅色部分：灰棕 #806B5A（比 #99806E 再暗一档）；深/浅两档由它调出来 */
+  --accent: #806B5A;
+  --accent-soft: #46392F;
+  --accent-deep: #A89686;
+  --wash1: rgba(128, 107, 90, 0.36);
   --wash2: rgba(60, 52, 72, 0.5);
-  --wash3: rgba(118, 100, 88, 0.35);
+  --wash3: rgba(96, 82, 72, 0.32);
   --shadow: 0 10px 30px -18px rgba(0, 0, 0, 0.9);
+}
+
+body[data-theme="nightblue"] {
+  --bg: #261D1E;
+  --bg2: #1F1719;
+  --card: #201819;
+  --line: #3A2D2F;
+  --text: #E3D6DD;
+  --muted: #A8989F;
+  --accent: #7A8AAC;
+  --accent-soft: #3A4458;
+  --accent-deep: #A6B4D2;
+  --wash1: rgba(122, 138, 172, 0.45);
+  --wash2: rgba(60, 52, 72, 0.55);
+  --wash3: rgba(120, 100, 90, 0.35);
+  --shadow: 0 10px 30px -18px rgba(0, 0, 0, 0.88);
 }
 
 body[data-theme="pinkblue"] {

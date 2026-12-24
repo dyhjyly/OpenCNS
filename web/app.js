@@ -827,6 +827,7 @@ async function pageSettings() {
   const themes = [
     { id: 'warm', label: '暖日', dot: '#FAF5EF' },
     { id: 'night', label: '夜间', dot: '#1E1E1E' },
+    { id: 'nightblue', label: '夜蓝', dot: '#7A8AAC' },
     { id: 'pinkblue', label: '粉蓝', dot: '#F2C4D2' },
   ];
 
