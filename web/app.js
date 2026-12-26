@@ -587,6 +587,7 @@ async function pageChat() {
                 const img = document.createElement('img');
                 img.src = `${API}/upload/${a.id}`;
                 img.alt = a.name || '图片';
+                img.onerror = () => { const sp = document.createElement('span'); sp.className = 'chip static'; sp.textContent = '🖼 已清理'; img.replaceWith(sp); };
                 img.loading = 'lazy';
                 box.appendChild(img);
               } else {
@@ -710,6 +711,7 @@ async function pageChat() {
           const img = document.createElement('img');
           img.src = `${API}/upload/${a.id}`;
           img.alt = a.name;
+          img.onerror = () => { const sp = document.createElement('span'); sp.className = 'chip static'; sp.textContent = '🖼 已清理'; img.replaceWith(sp); };
           box.appendChild(img);
         } else {
           const sp = document.createElement('span');
@@ -961,6 +963,13 @@ async function pageSettings() {
         <span class="k">温度</span>
         <input type="text" id="temp" style="width:74px;text-align:right" value="${settings['chat.temperature'] ?? 0.9}" />
       </div>
+      <div class="row">
+        <span class="k">聊天图片保留</span>
+        <input type="text" id="upKeep" style="width:74px;text-align:right" value="${settings['uploads.keep_days'] ?? 7}" />
+      </div>
+      <p style="font-size:var(--fs-small);color:var(--muted);margin:6px 0 0">
+        聊天里发的图片和文件，超过这么多天会自动删掉；填 0 就是一直留着。
+      </p>
     </section>
 
     <section class="card ornate">
@@ -1188,6 +1197,11 @@ async function pageSettings() {
   $('#city').addEventListener('change', (e) => {
     store.coords = null;
     save({ 'weather.city': e.target.value.trim() });
+  });
+  $('#upKeep').addEventListener('change', (e) => {
+    const v = Number(e.target.value);
+    if (Number.isFinite(v) && v >= 0 && v <= 365) save({ 'uploads.keep_days': v });
+    else toast('天数要在 0~365 之间');
   });
   $('#temp').addEventListener('change', (e) => {
     const v = Number(e.target.value);

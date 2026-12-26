@@ -20,6 +20,7 @@ export const EDITABLE_KEYS = [
   'llm.chat_max_tokens',
   'chat.temperature',
   'weather.city',
+  'uploads.keep_days',
 ] as const;
 
 export type EditableKey = (typeof EDITABLE_KEYS)[number];

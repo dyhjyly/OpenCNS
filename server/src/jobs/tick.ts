@@ -154,6 +154,21 @@ function buildJobs(): JobDefinition[] {
       },
     },
     {
+      // 聊天里发的图片 / 文件按天数清掉（她自己设保留几天）
+      key: 'upload_cleanup',
+      kind: 'maintenance',
+      everyMs: 60 * 60_000,
+      async run() {
+        const { getSetting } = await import('../settings/index.js');
+        const { cleanupOldUploads } = await import('../chat/uploads.js');
+        const days = Number(getSetting('uploads.keep_days', 7));
+        const r = await cleanupOldUploads(days);
+        if (r.deleted > 0) {
+          log.info('清掉过期上传', { days, deleted: r.deleted, kept: r.kept, freedMB: Math.round(r.bytes / 1048576) });
+        }
+      },
+    },
+    {
       // M5：去重。向量找候选、LLM 做判定，合并保留信息量大的那条
       key: 'dedupe',
       kind: 'maintenance',

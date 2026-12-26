@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
@@ -101,4 +101,45 @@ export async function readTextUpload(id: string, maxChars = 6000): Promise<strin
   if (!f) return null;
   if (!['.txt', '.md', '.csv', '.json', '.log'].includes(f.ext)) return null;
   return f.buf.toString('utf8').slice(0, maxChars);
+}
+
+
+/**
+ * 清掉过期的上传（聊天里发的图片 / 文件）。
+ *
+ * 她的要求：这些不用保留 —— 按天数定期直接删。
+ * 只删 data/uploads 里的文件，数据库里 messages.meta 还留着 id；
+ * 前端遇到读不到的图会显示「已清理」。
+ */
+export async function cleanupOldUploads(keepDays: number): Promise<{ deleted: number; kept: number; bytes: number }> {
+  if (!Number.isFinite(keepDays) || keepDays <= 0) return { deleted: 0, kept: 0, bytes: 0 };
+  const cutoff = Date.now() - keepDays * 24 * 3600_000;
+
+  let names: string[];
+  try {
+    names = await readdir(UPLOAD_DIR);
+  } catch {
+    return { deleted: 0, kept: 0, bytes: 0 };
+  }
+
+  let deleted = 0;
+  let kept = 0;
+  let bytes = 0;
+  for (const name of names) {
+    const full = path.join(UPLOAD_DIR, name);
+    try {
+      const st = await stat(full);
+      if (!st.isFile()) continue;
+      if (st.mtimeMs < cutoff) {
+        await unlink(full);
+        deleted++;
+        bytes += st.size;
+      } else {
+        kept++;
+      }
+    } catch {
+      /* 单个文件失败不影响其它 */
+    }
+  }
+  return { deleted, kept, bytes };
 }
