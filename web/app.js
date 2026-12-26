@@ -937,9 +937,19 @@ async function pageSettings() {
         <span class="k">对话</span>
         <select class="v" id="mChat">
           ${['deepseek-flash', 'deepseek-v4-pro'].map((m) =>
-            `<option value="${m}" ${settings['llm.chat_model'] === m ? 'selected' : ''}>${m === 'deepseek-flash' ? 'V4.1-Flash（默认）' : 'V4-Pro（更慢更深）'}</option>`).join('')}
+            `<option value="${m}" ${settings['llm.chat_model'] === m ? 'selected' : ''}>${m === 'deepseek-flash' ? 'DeepSeek-V4.1-Flash（默认）' : 'DeepSeek-V4-pro（更慢更深）'}</option>`).join('')}
         </select>
       </div>
+      <div class="row">
+        <span class="k">分析 / 工具路由</span>
+        <select class="v" id="mCog">
+          ${['deepseek-flash', 'deepseek-v4-pro'].map((m) =>
+            `<option value="${m}" ${(settings['llm.cognitive_model'] || 'deepseek-flash') === m ? 'selected' : ''}>${m === 'deepseek-flash' ? 'DeepSeek-V4.1-Flash（默认）' : 'DeepSeek-V4-pro（更慢更深）'}</option>`).join('')}
+        </select>
+      </div>
+      <p style="font-size:var(--fs-small);color:var(--muted);margin:6px 0 0">
+        切换后从下一轮起生效。“分析 / 工具路由”是复盘、工具判断那些非对话环节用的。
+      </p>
       <div class="row">
         <span class="k">推理强度</span>
         <select class="v" id="eChat">
@@ -1173,6 +1183,7 @@ async function pageSettings() {
   }
   void renderMcp();
   $('#mChat').addEventListener('change', (e) => save({ 'llm.chat_model': e.target.value }));
+  $('#mCog').addEventListener('change', (e) => save({ 'llm.cognitive_model': e.target.value }));
   $('#eChat').addEventListener('change', (e) => save({ 'llm.chat_effort': e.target.value }));
   $('#city').addEventListener('change', (e) => {
     store.coords = null;
