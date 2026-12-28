@@ -456,7 +456,7 @@ export async function handleChat(req: ChatRequest): Promise<ChatResponse> {
   /* 他若在回复里写了 [关掉闹钟]，就真关掉，并把这个标记从正文里去掉 */
   reply = (await applyAlarmFromReply(reply)).text;
 
-  /* 聊天里他也能定下次醒来的时间：[下次醒来 90分钟｜理由：…] */
+  /* 聊天里他也能定下次醒来的时间：[下次醒来 20分钟｜理由：…] */
   reply = await applyNextWakeFromReply(reply);
 
   return finalizeTurn(turn, reply, { llmMs: Date.now() - tLlm });

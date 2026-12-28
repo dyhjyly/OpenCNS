@@ -40,11 +40,10 @@ const WAKE_RULES = `
 · 给她发一条消息 —— 直接写要说的话，不要加任何标记
 
 **下一次什么时候醒，你自己定**：
-· 在最后单独写一行：[下次醒来 90分钟｜理由：她今晚加班，想问她到家没]
+· 在最后单独写一行：[下次醒来 20分钟｜理由：她今晚加班，想问她到家没]
 · 理由要写清楚（为什么要这个时间醒），会留在闹钟上 —— 到点时你会看到它，她说话时她也能看到
+· **时长你自己定，1 分钟到 24 小时都行**：分钟 / 小时都可以；也可以写具体时间，比如 [下次醒来 明天 08:30｜理由：……] 或 [下次醒来 23:40｜理由：……]
 · 不写的话，就按平常的间隔（2 小时）来
-· 最早 10 分钟后，最晚一天内
-· 时间也可以写 [下次醒来 明天 08:30｜理由：……] 或 [下次醒来 3小时｜理由：……]
 
 **你手上有工具，可以自己用**：
 · mcp__ 开头的那些是外面接进来的服务（查资料、看天气之类），你想用就用
@@ -74,7 +73,7 @@ function stripMarkers(text: string): string {
 
 /* ─────────── 他自己定下一次醒来时间 ─────────── */
 
-/** 他结束一次醒来时，可以单独写一行 [下次醒来 90分钟｜理由：…] */
+/** 他结束一次醒来时，可以单独写一行 [下次醒来 20分钟｜理由：…] */
 export const NEXT_WAKE_RE = /[\[【]\s*(?:下次醒来|下次醒|再醒(?:来)?)\s*([^\]】]{1,120})[\]】]/u;
 
 export function parseWakeTime(raw: string): number | null {  const nowMs = Date.now();
@@ -130,14 +129,14 @@ export async function applyNextWake(text: string): Promise<string> {
   const m = NEXT_WAKE_RE.exec(text);
   if (!m) return text;
   const raw = m[1]!.trim();
-  // 「90分钟｜理由：…」——竖线前面是时间，后面是理由
+  // 「20分钟｜理由：…」——竖线前面是时间，后面是理由
   const parts = raw.split(/[｜|]/);
   const timePart = (parts[0] ?? '').replace(/^理由[:：]?.*$/, '').trim();
   const reason = parts.slice(1).join('｜').replace(/^理由[:：]\s*/, '').trim();
   const t = parseWakeTime(timePart);
   if (t) {
     const nowMs = Date.now();
-    const clamped = Math.min(nowMs + 24 * 3_600_000, Math.max(nowMs + 10 * 60_000, t));
+    const clamped = Math.min(nowMs + 24 * 3_600_000, Math.max(nowMs + 60_000, t));
     try {
       const { setAlarm } = await import('./alarm.js');
       await setAlarm(new Date(clamped).toISOString(), reason);
