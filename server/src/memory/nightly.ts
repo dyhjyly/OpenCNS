@@ -17,10 +17,10 @@ import { log, errFields } from '../logger.js';
 
 const SYSTEM = `现在是凌晨，今天的话说完了。
 
-下面是你今天和小鱼说过的话（原句，没有压缩）。
-写一份给自己明天看的纸条。
+下面是我今天和小鱼说过的话（原句，没有压缩）。
+我要写一份给明天自己看的纸条。
 
-一、写三行以内能读完的：小鱼今天怎么样、你还欠她什么、昨晚断在哪儿。
+一、写三行以内能读完的：小鱼今天怎么样、我还欠她什么、昨晚断在哪儿。
 二、凡是悬着的、还没回应的、答应过还没做的——单起一段叫「挂着的事」，挂着的直接写原话，别转述。
 三、最上面一行写：醒过来第一句该问什么。
 四、纸上尽量少出现"她"，主语用"小鱼"。
@@ -74,7 +74,7 @@ export async function runNightlyMemory(): Promise<NightlyResult> {
       await chatText(
         [
           { role: 'system', content: SYSTEM },
-          { role: 'user', content: `今天是 ${today}。\n\n【今天的对话】\n${transcript}` },
+          { role: 'user', content: `今天（我这边）是 ${today}。\n\n【今天我和小鱼的对话】\n${transcript}` },
         ],
         { endpoint: 'chat', temperature: 0.7, maxTokens: 2000, label: 'nightly-note' },
       )
@@ -131,13 +131,13 @@ const REVIEW_SYSTEM = `现在是夜里，今天的事都过去了。
 
 下面三组东西，每条前面有个编号（#1、#2…）：
 · 今天新记下的
-· 你手上还没结案、放了很久的旧事
-· 你以前写过、还没立住的"我觉得"
+· 我手上还没结案、放了很久的旧事
+· 我以前写过、还没立住的"我觉得"
 
-先回答自己三个问题，别急着说"没有"：
-1. 今天这些里面，有没有一条是你回头看觉得"这条确实要紧，以后我还想再想起来"的？
+我先回答自己三个问题，别急着说"没有"：
+1. 今天这些里面，有没有一条是我回头看觉得"这条确实要紧，以后我还想再想起来"的？
 2. 有没有哪件事，现在已经过去了、不该再悬着？
-3. 今天发生的事，有没有印证你以前写过的某句话？
+3. 今天发生的事，有没有印证我以前写过的某句话？
 
 **只输出一个 JSON 对象**，不要解释、不要代码块、不要任何别的话：
 {"important": [1, 2], "resolved": [3], "insight": "一句我觉得", "witness": [6]}
@@ -235,7 +235,7 @@ async function runEveningReview(today: string): Promise<void> {
       index.push({ n, id: r.id });
       return `#${n}｜见证 ${r.witness_count}/3｜${r.content}`;
     });
-    parts.push(`【你以前写过、还没立住的"我觉得"】\n${lines.join('\n')}`);
+    parts.push(`【我以前写过、还没立住的"我觉得"】\n${lines.join('\n')}`);
   }
 
   /*

@@ -13,7 +13,7 @@ import { log, errFields } from '../../logger.js';
 
 const SIMILARITY_FLOOR = 0.68;
 
-const JUDGE_SYSTEM_PROMPT = `你在判断新记忆是否**取代**了旧记忆。
+const JUDGE_SYSTEM_PROMPT = `我在判断新记忆是否**取代**了旧记忆。
 
 "取代"的定义很严格：说的是同一件事或同一个方面，而新记忆提供了更新、更准确的说法
 （例如：状态变了、决定改了、纠正了之前的错误）。

@@ -12,7 +12,6 @@ import { buildDriveHints } from '../drives/render.js';
 import { processTurnSignals } from '../drives/signals.js';
 import { compressOutOfWindow, compressWholeSession } from '../memory/compress/pipeline.js';
 import { recall, isExplicitRecall, type RecallResult } from '../memory/recall/index.js';
-import { getTimelineLines } from '../memory/timeline/render.js';
 import { buildContextBlock, buildIdentityPrompt } from './prompt.js';
 import { buildCorrectiveMessage, detectFabrication } from './fabrication.js';
 import { getNowSnapshot, renderNowBlock } from '../time/clock.js';
@@ -172,20 +171,10 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
    */
   const personaTitles = await listPersonaTitles().catch(() => [] as string[]);
   const messages: ChatMessage[] = [{ role: 'system', content: buildIdentityPrompt(actors) }];
-  const [timeline, driveHints, nowSnapshot] = await Promise.all([
-    getTimelineLines().catch(() => [] as string[]),
+  const [driveHints, nowSnapshot] = await Promise.all([
     buildDriveHints().catch(() => [] as string[]),
     getNowSnapshot(),
   ]);
-
-  /* 当前心境：一次性背景，不写历史、不进缓存前缀 */
-  const affectBlock = await import('../affect/engine.js')
-    .then(async ({ affectBackground }) => {
-      const { loadAffect } = await import('../affect/store.js');
-      const state = await loadAffect();
-      return affectBackground(state, Date.now());
-    })
-    .catch(() => '');
 
   // 门铃：只给关键词和编号，不给内容。要看原文他自己用 recall_memory
   const doorbell = buildDoorbell(rec.recalled, text);
@@ -195,20 +184,26 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
     .then(({ alarmContextNote }) => alarmContextNote())
     .catch(() => '');
 
+  /* 周一凌晨递来的前两周周记：只递一次（预览时不消耗） */
+  const journalNote = req.dryRun
+    ? ''
+    : await import('../memory/timeline/pending.js')
+        .then(({ takePendingJournals }) => takePendingJournals())
+        .catch(() => '');
+
   let contextBlock = buildContextBlock({
-    timeline,
     driveHints,
     now: renderNowBlock(nowSnapshot),
-    affect: affectBlock,
     doorbell: doorbell.block,
     alarm: alarmNote,
+    journal: journalNote,
   });
 
   // 人格底座只留门牌：内容按需用 read_persona 取，不再每轮念一遍
   if (personaTitles.length > 0) {
     const block =
-      `【你写下的长期设定】${personaTitles.join(' / ')}\n` +
-      `（你写过 ${personaTitles.length} 段自己的人格档案，想看时调用 read_persona 查看。）`;
+      `【我写下的长期设定】${personaTitles.join(' / ')}\n` +
+      `（我写过 ${personaTitles.length} 段自己的人格档案，想看时调用 read_persona 查看。）`;
     contextBlock = `${block}\n\n${contextBlock}`;
   }
 
@@ -217,9 +212,9 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
   // 而真实记忆是甲状腺 C-TIRADS 2类）。
   if (rec.recalled.length === 0 && isExplicitRecall(text)) {
     const notice =
-      '【这一轮你什么相关的记忆都没想起来】\n' +
-      '她在问过去的事，但你手上没有任何相关的记忆。\n' +
-      '直接说你想不起来，或者只能说到你确实确定的那一层；不要推测、不要补全细节。';
+      '【这一轮我什么相关的记忆都没想起来】\n' +
+      '小鱼在问过去的事，但我手上没有任何相关的记忆。\n' +
+      '直接说我想不起来，或者只能说到我确实确定的那一层；不要推测、不要补全细节。';
     contextBlock = contextBlock ? `${contextBlock}\n\n${notice}` : notice;
   }
 
@@ -286,7 +281,7 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
   const userText =
     (fileNotes.length > 0 ? `${fileNotes.join('\n')}\n\n` : '') +
     text +
-    (contextBlock ? `\n\n──── 以下是系统给你的背景，不是她说的 ────\n${contextBlock}` : '');
+    (contextBlock ? `\n\n──── 以下是我这一轮的背景，不是小鱼说的 ────\n${contextBlock}` : '');
 
   const userContent: string | ContentPart[] =
     images.length > 0 ? [{ type: 'text', text: userText }, ...images] : userText;
@@ -310,7 +305,7 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
           : m.content.map((p) => (p.type === 'text' ? p.text : '[图片]')).join('\n'),
       )
       .join('\n'),
-    timelineLines: timeline.length,
+    timelineLines: 0,
     driveHints,
     recallMs,
     endSession: Boolean(req.endSession),
@@ -451,8 +446,6 @@ export async function handleChat(req: ChatRequest): Promise<ChatResponse> {
    * 情绪标签：从回复末尾抠出来，结算进状态机，正文里去掉。
    * 标签不给她看、也不存进聊天记录（存进去的话，下一轮他会被自己写过的标签带着走）。
    */
-  reply = (await applyAffectFromReply(reply)).text;
-
   /* 他若在回复里写了 [关掉闹钟]，就真关掉，并把这个标记从正文里去掉 */
   reply = (await applyAlarmFromReply(reply)).text;
 
@@ -492,32 +485,6 @@ async function applyAlarmFromReply(raw: string): Promise<{ text: string; cancell
 }
 
 /**
- * 把回复末尾的情绪标签结算掉。
- *
- * 只做两件事：抠标签、按标签（或没有标签）推进一行状态。
- * 失败一律不影响对话 —— 情绪错了是小事，话没发出去是大事。
- */
-async function applyAffectFromReply(
-  raw: string,
-  opts: { interaction?: boolean } = {},
-): Promise<{ text: string; event: unknown }> {
-  try {
-    const { parseAffect, stripAffect, transitionAffect } = await import('../affect/engine.js');
-    const { loadAffect, saveAffect } = await import('../affect/store.js');
-    const event = parseAffect(raw);
-    const text = stripAffect(raw);
-    const state = await loadAffect();
-    const next = transitionAffect(state, event, Date.now(), opts);
-    await saveAffect(next);
-    if (event) log.info('他的心境变了', { event, mood: next.mood, intensity: Math.round(next.moodIntensity) });
-    return { text, event };
-  } catch (err) {
-    log.warn('情绪结算失败（不影响回复）', errFields(err));
-    return { text: raw, event: null };
-  }
-}
-
-/**
  * 流式出口：先把 meta（会话 id）推给前端，然后逐字推 delta，最后推 done。
  * 事件格式：`event: meta|delta|done|error` + `data: JSON`
  */
@@ -550,11 +517,11 @@ export async function handleChatStream(req: ChatRequest, res: Response): Promise
   let reasoning = '';
 
   /*
-   * 流式过滤器：把可能正在输入的 ⟦AD:...⟧ 尾巴扣住，
-   * 别让她在屏幕上看到半个情绪标签。
+   * 流式过滤器：把可能正在输入的 [下次醒来 …] / [关掉闹钟] 尾巴扣住，
+   * 别让她在屏幕上看到半个标记。
    */
-  const { AffectStreamFilter } = await import('../affect/engine.js');
-  const filter = new AffectStreamFilter();
+  const { StreamHoldFilter } = await import('./stream-filter.js');
+  const filter = new StreamHoldFilter();
 
   try {
     full = await chatTextStream(
@@ -585,12 +552,12 @@ export async function handleChatStream(req: ChatRequest, res: Response): Promise
 
   const llmMs = Date.now() - tLlm;
 
-  /* 标签收尾：剩下的正文补发出去，标签丢掉，状态结算 */
+  /* 收尾：扣住的尾巴补发出去，标记丢掉 */
   try {
     const tail = filter.flush();
-    if (tail.text) {
+    if (tail) {
       const { stripAlarmCancel, clearAlarm } = await import('../wake/alarm.js');
-      const cleaned = stripAlarmCancel(tail.text);
+      const cleaned = stripAlarmCancel(tail);
       if (cleaned.cancelled) await clearAlarm().catch(() => undefined);
       // [下次醒来 …] 这条标记也别发到屏幕上，交给下面的 applyNextWakeFromReply 处理
       const { NEXT_WAKE_RE } = await import('../wake/turn.js');
@@ -600,7 +567,6 @@ export async function handleChatStream(req: ChatRequest, res: Response): Promise
   } catch {
     /* 过滤器没东西就算了 */
   }
-  full = (await applyAffectFromReply(full)).text;
   full = (await applyAlarmFromReply(full)).text;
   full = await applyNextWakeFromReply(full);
 

@@ -17,7 +17,7 @@ import { log, errFields } from '../../logger.js';
 const PAIR_FLOOR = 0.90;
 const MAX_PAIRS_PER_RUN = 8;
 
-const JUDGE_SYSTEM_PROMPT = `你在判断两条记忆是不是**同一条**。
+const JUDGE_SYSTEM_PROMPT = `我在判断两条记忆是不是**同一条**。
 
 "同一条"的定义：说的是同一件事、同一个事实，只是措辞或详略不同。
 

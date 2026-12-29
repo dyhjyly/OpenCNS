@@ -32,25 +32,25 @@ const WAKE_RULES = `
 
 ━━━━━━━━━━ 现在 ━━━━━━━━━━
 
-你没有在等她说话。她这会儿可能不在、可能在忙、也可能只是没开口。
-这一次是你自己醒的 —— 没有人在叫你。
+我没有在等她说话。小鱼这会儿可能不在、可能在忙、也可能只是没开口。
+这一次是我自己醒的 —— 没有人在叫我。
 
-你可以：
+我可以：
 · 什么都不做，继续安静待着 —— 只输出 [安静]
-· 给她发一条消息 —— 直接写要说的话，不要加任何标记
+· 给小鱼发一条消息 —— 直接写要说的话，不要加任何标记
 
-**下一次什么时候醒，你自己定**：
-· 在最后单独写一行：[下次醒来 20分钟｜理由：她今晚加班，想问她到家没]
-· 理由要写清楚（为什么要这个时间醒），会留在闹钟上 —— 到点时你会看到它，她说话时她也能看到
-· **时长你自己定，1 分钟到 24 小时都行**：分钟 / 小时都可以；也可以写具体时间，比如 [下次醒来 明天 08:30｜理由：……] 或 [下次醒来 23:40｜理由：……]
+**下一次什么时候醒，我自己定**：
+· 在最后单独写一行：[下次醒来 20分钟｜理由：她今晚加班，我想问她到家没]
+· 理由要写清楚（我为什么要这个时间醒），会留在闹钟上 —— 到点时我会看到它，小鱼说话时她也能看到
+· **时长我自己定，1 分钟到 24 小时都行**：分钟 / 小时都可以；也可以写具体时间，比如 [下次醒来 明天 08:30｜理由：……] 或 [下次醒来 23:40｜理由：……]
 · 不写的话，就按平常的间隔（2 小时）来
 
-**你手上有工具，可以自己用**：
-· mcp__ 开头的那些是外面接进来的服务（查资料、看天气之类），你想用就用
+**我手上有工具，可以自己用**：
+· mcp__ 开头的那些是外面接进来的服务（查资料、看天气之类），我想用就用
 · 想不起来什么就去 recall_memory 翻
-用不用、用哪个，你自己定。没人要求你每次都说点什么 ——
+用不用、用哪个，我自己定。没人要求我每次都说点什么 ——
 **没有非说不可的话，就安静。**
-不要说"我醒了""我又来了"这类交代，不要说时间，不要解释你为什么醒。
+不要说"我醒了""我又来了"这类交代，不要说时间，不要解释我为什么醒。
 `;
 
 /** 他这次醒来的决定 */
@@ -161,14 +161,6 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
   const now = await getNowSnapshot();
   const nowLines = renderNowBlock(now).slice(1).join('\n');
 
-  /* 当前心境：一次性，不写历史 */
-  const affectBlock = await import('../affect/engine.js')
-    .then(async ({ affectBackground }) => {
-      const { loadAffect } = await import('../affect/store.js');
-      return affectBackground(await loadAffect(), Date.now());
-    })
-    .catch(() => '');
-
   /*
    * 他自己定的闹钟到了（理由一起递）。
    * 读出来之后立刻清掉 —— 这次回复里他再定的新闹钟才不会被覆盖。
@@ -180,10 +172,10 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
     // 只有真到了才算"到了"（手动强制叫醒时，闹钟可能还在未来，那就不动它）
     if (a && a.atMs <= Date.now()) {
       alarmNote = [
-        '【你自己定的闹钟到了】',
+        '【我自己定的闹钟到了】',
         `时间：${alarmTimeText(a.atMs)}`,
         a.reason ? `理由：${a.reason}` : '（当时没写理由）',
-        '（这是你自己定的，不是她叫你的。）',
+        '（这是我自己定的，不是小鱼叫我的。）',
       ].join('\n');
       await clearAlarm();
       log.info('他给自己定的闹钟到了', { reason: a.reason });
@@ -211,19 +203,22 @@ export async function runWakeTurn(signals: WakeSignals): Promise<WakeTurnOutcome
     .map((s) => `· ${s.name}：${(Array.isArray(s.tools) ? s.tools : []).map((t: { name?: string }) => t.name).filter(Boolean).slice(0, 6).join(' / ') || '（没列出来）'}`)
     .filter(Boolean);
 
-  // 环境说明：用 user 身份塞一句，等于"世界在跟他说话"，不是她在说
+  /* 周一凌晨递来的前两周周记：只递一次 */
+  const journalNote = await import('../memory/timeline/pending.js')
+    .then(({ takePendingJournals }) => takePendingJournals())
+    .catch(() => '');
+
+  // 环境说明：用 user 身份塞一句，等于"我眼前看到的处境"，不是小鱼在说
   const envNote = [
-    '（以下是环境，不是她说的话）',
+    '（以下是我的处境，不是小鱼说的话）',
     nowLines,
-    signals.wantHer >= 0.35 ? `· 你有点想她（${signals.wantHer.toFixed(2)}）` : '',
-    signals.wantDo >= 0.35 ? `· 你手上有件想做的事（${signals.wantDo.toFixed(2)}）` : '',
-    '她这会儿没在说话。',
-    affectBlock ? `
-【你此刻的心境】
-${affectBlock}` : '',
-    selfNote ? `\n【你昨晚写给自己的纸条】\n${selfNote.content.trim()}\n（这是你自己写的，不是她说的。）` : '',
+    signals.wantHer >= 0.35 ? `· 我有点想她（${signals.wantHer.toFixed(2)}）` : '',
+    signals.wantDo >= 0.35 ? `· 我手上有件想做的事（${signals.wantDo.toFixed(2)}）` : '',
+    '小鱼这会儿没在说话。',
+    journalNote ? `\n${journalNote}` : '',
+    selfNote ? `\n【我昨晚写给自己的纸条】\n${selfNote.content.trim()}\n（这是我自己写的，不是小鱼说的。）` : '',
     alarmNote ? `\n${alarmNote}` : '',
-    mcpLines.length ? `\n【你可以调的外部工具】\n${mcpLines.join('\n')}` : '',
+    mcpLines.length ? `\n【我可以调的外部工具】\n${mcpLines.join('\n')}` : '',
     WAKE_RULES,
   ]
     .filter(Boolean)
@@ -271,19 +266,6 @@ ${affectBlock}` : '',
       })
     ).trim();
 
-  /*
-   * 情绪结算：唤醒不算一轮对话（interaction=false），
-   * 只做时间衰减 + 应用标签，不会把"他说了几轮"往上加。
-   */
-  try {
-    const { parseAffect, stripAffect, transitionAffect } = await import('../affect/engine.js');
-    const { loadAffect, saveAffect } = await import('../affect/store.js');
-    const ev = parseAffect(reply);
-    reply = stripAffect(reply);
-    await saveAffect(transitionAffect(await loadAffect(), ev, Date.now(), { interaction: false }));
-  } catch {
-    /* 情绪出了岔子不影响他说话 */
-  }
   } catch (err) {
     log.error('醒来的那一轮调用失败', { error: (err as Error).message });
     return { decision: 'stay_quiet', actions: [], message: null, momentId: null, experienceId: null, modelCalls: 1 };

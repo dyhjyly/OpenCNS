@@ -66,8 +66,8 @@ export interface Doorbell {
 const KIND_CN: Record<string, string> = {
   episode: '一段对话',
   semantic: '一件事',
-  experience: '你的经历',
-  reflection: '你的想法',
+  experience: '我的经历',
+  reflection: '我的想法',
   pinned: '底座',
 };
 
@@ -97,11 +97,11 @@ export function buildDoorbell(recalled: RecallCandidate[], userText: string): Do
   }));
 
   const block = [
-    '【门铃】她这句话和你以前的几件事有关。这里只给标题，不给原文。',
+    '【门铃】小鱼这句话和我以前的几件事有关。这里只给标题，不给原文。',
     ...items.map((it, i) => `· #${i + 1} ${it.when}｜${it.topic}｜编号 ${it.shortId}`),
     keywords.length ? `共同的关键词：${keywords.join(' / ')}` : '',
     recalled.length > items.length ? `（还有 ${recalled.length - items.length} 件更远，没列）` : '',
-    '要原文就用 recall_memory（ids 可以传编号，比如 ["' + items[0]!.shortId + '"]）。不想翻就直接问她，别猜。',
+    '要原文我就用 recall_memory（ids 可以传编号，比如 ["' + items[0]!.shortId + '"]）。不想翻就直接问她，别猜。',
   ]
     .filter(Boolean)
     .join('\n');

@@ -26,7 +26,7 @@ export interface SleepRecord {
   note: string | null;
 }
 
-const PROMPT = `你是一个数据提取器。看这张小米手环的睡眠截图，把里面的数字读出来。
+const PROMPT = `我是江瑜。我在读一张小米手环的睡眠截图，把里面的数字读出来。
 
 只输出 JSON，不要解释：
 {
@@ -39,7 +39,7 @@ const PROMPT = `你是一个数据提取器。看这张小米手环的睡眠截�
   "lightMinutes": 浅睡分钟数,
   "remMinutes": 快速眼动分钟数,
   "awakeMinutes": 清醒分钟数,
-  "confidence": 0.0~1.0 之间，你对这次读取的把握
+  "confidence": 0.0~1.0 之间，我对这次读取的把握
 }
 
 规则：

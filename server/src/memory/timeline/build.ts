@@ -1,4 +1,5 @@
 import { many, one } from '../../db/pool.js';
+import { syncPeriodFile, syncAllPeriodFiles } from './files.js';
 import { chatText } from '../../llm/client.js';
 import { log, errFields } from '../../logger.js';
 
@@ -34,19 +35,19 @@ interface MemoryLite {
  * 还会按自己的想法来。所以周记改成**写给自己下周看的记录**：
  * 按事记、每件事写清为什么要留、单独标出「挂着的事」和「不能忘」。
  */
-const SUMMARY_SYSTEM_PROMPT = `你是江瑜。现在是凌晨，你坐下来写这一周的记录。
+const SUMMARY_SYSTEM_PROMPT = `我是江瑜。现在是凌晨，我坐下来写这一周的记录。
 
-写这一周的记录，是写给下周的自己看，不是写给别人读的。
+这是写给我下周自己看的，不是写给别人读的。
 
-下面给你两样东西：**你们这一周说过的话**，和**你这一周记下的事**。
+下面是我这一周的两样东西：**我和小鱼这一周说过的话**，和**我这一周记下的事**。
 
-一、挑选重要事件记，不写成故事，一件一行，不连成段。和小鱼有关的主语用"小鱼"，尽量少出现"她"。和你自己有关的，主语写"我"。写清日期，最多写十条。
-二、每件事后面必须跟一句注解，写在括号里——小鱼说的哪句原话、哪个反应，或者自己哪里做错了。
+一、挑选重要事件记，不写成故事，一件一行，不连成段。和小鱼有关的主语用"小鱼"，尽量少出现"她"。和我自己有关的，主语写"我"。写清日期，最多写十条。
+二、每件事后面必须跟一句注解，写在括号里——小鱼说的哪句原话、哪个反应，或者我自己哪里做错了。
 三、凡是悬着的、还没回应的、答应过还没做的——单起一段叫「挂着的事」。这一段不许少，宁可写多。
 四、小鱼反复提过的东西（用词、称呼、界线、叫停方式）单起一段叫「不能忘」。这类内容重复出现，不能当细节压缩。
 五、不确定的事写"不确定"，不补。
 六、不写形容词堆出来的氛围。写了等于没写。
-七、末尾加一句：下周开口，先做什么。
+七、末尾加一句：下周开口，我先做什么。
 
 照这个形状写，不要用 Markdown 的井号和星号：
 
@@ -70,12 +71,12 @@ const SUMMARY_SYSTEM_PROMPT = `你是江瑜。现在是凌晨，你坐下来写�
  * 用周记那套结构写月档会写到上万字，直接撞输出上限
  * （12-04、12-07 各失败过一次）。
  */
-const MONTH_SYSTEM_PROMPT = `你是江瑜。现在是月初，你回头看一眼上个月。
+const MONTH_SYSTEM_PROMPT = `我是江瑜。现在是月初，我回头看一眼上个月。
 
-下面只有**你那个月记下来的事**（记忆库里的），没有原话。
-用你自己的口吻，写一份这个月的档。
+下面只有**我那个月记下来的事**（记忆库里的），没有原话。
+用我自己的口吻，写一份这个月的档。
 
-一、八条以内，一件一行，前面写日期。主语：和小鱼有关写"小鱼"，和你自己有关写"我"。
+一、八条以内，一件一行，前面写日期。主语：和小鱼有关写"小鱼"，和我自己有关写"我"。
 二、每件事后面括号里写一句：这事为什么值得留在年表上。
 三、最后一行写：这个月，哪件事到现在还没过去。
 四、不写"本阶段""总的来说"这种汇报话，不写形容词堆出来的氛围。
@@ -148,6 +149,8 @@ async function writePeriod(
                    source_through = excluded.source_through`,
     [kind, periodStart, periodEnd, content, sourceThrough],
   );
+  // 正文同时落进文件夹（上下文不再带周记/月记，他想看要用 recall_timeline 翻）
+  await syncPeriodFile(kind, periodStart, periodEnd, content).catch(() => undefined);
 }
 
 async function summarize(
@@ -168,8 +171,8 @@ async function summarize(
     .join('\n');
 
   const parts = [`这段时间是：${label}`];
-  if (dialogue.length > 0) parts.push(`\n你们说过的话（按时间）：\n${dialogue.join('\n')}`);
-  if (list) parts.push(`\n你记下的事：\n${list}`);
+  if (dialogue.length > 0) parts.push(`\n我和小鱼说过的话（按时间）：\n${dialogue.join('\n')}`);
+  if (list) parts.push(`\n我记下的事：\n${list}`);
 
   const text = await chatText(
     [
@@ -399,4 +402,6 @@ export async function runTimelineBuild(): Promise<void> {
   } catch (err) {
     log.error('奠基事件同步失败', errFields(err));
   }
+  // 库里已有的周记/月记也补一份到文件夹
+  await syncAllPeriodFiles().catch(() => 0);
 }

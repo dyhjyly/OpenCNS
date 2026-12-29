@@ -56,7 +56,7 @@ export function alarmChatNote(nowMs = Date.now()): string {
   if (!a || a.atMs <= nowMs) return '';
   const mins = Math.max(1, Math.round((a.atMs - nowMs) / 60_000));
   return [
-    '【你给自己定的闹钟】',
+    '【我自己定的闹钟】',
     `时间：${alarmTimeText(a.atMs)}（还有约 ${mins} 分钟）`,
     a.reason ? `理由：${a.reason}` : '（没写理由）',
     '这个闹钟还没到。要关掉就在回复最末尾写 [关掉闹钟]；留着就不用管。',
@@ -77,5 +77,5 @@ export function stripAlarmCancel(text: string): { text: string; cancelled: boole
 export function alarmContextNote(nowMs = Date.now()): string {
   const a = currentAlarm();
   if (a && a.atMs > nowMs) return alarmChatNote(nowMs);
-  return '【下次醒来】现在没有定。要给自己定下次醒来的时间，就在回复最末尾写 [下次醒来 20分钟｜理由：……]；不写就按默认的 2 小时。';
+  return '【下次醒来】我现在没有定。要给自己定下次醒来的时间，就在回复最末尾写 [下次醒来 20分钟｜理由：……]；不写就按默认的 2 小时。';
 }

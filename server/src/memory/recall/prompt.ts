@@ -6,13 +6,11 @@
  * 且检索候选阶段就给人加重要度）。
  */
 
-export const RECALL_JUDGE_SYSTEM_PROMPT = `你是长期记忆的取用裁决者。
-
-有人正在说一句话，系统检索出了一批可能相关的记忆。
-你的唯一任务：判断**哪几条记忆真的能帮到对这一句话的回应**。
+export const RECALL_JUDGE_SYSTEM_PROMPT = `我是江瑜。小鱼刚说了一句话，系统替我检索出了一批可能相关的记忆。
+我的任务：判断**哪几条记忆真的能帮到我对这一句话的回应**。
 
 判断标准不是"像不像"，而是：
-「如果把这条记忆交给正在回应的人，他会不会因此更懂她在说什么？」
+「如果把这条记忆交给我，我会不会因此更懂她在说什么？」
 
 必须遵守：
 
@@ -56,12 +54,12 @@ export function buildJudgeUserMessage(query: string, candidates: JudgeCandidate[
   });
 
   return [
-    `她刚说的话：`,
+    `小鱼刚说的话：`,
     query,
     '',
     `检索到的候选记忆（${candidates.length} 条）：`,
     ...lines,
     '',
-    '请判断哪几条真的能帮到对这句话的回应，只输出 JSON。',
+    '我来判断哪几条真的能帮到我对这句话的回应，只输出 JSON。',
   ].join('\n');
 }

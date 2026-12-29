@@ -128,6 +128,12 @@ function buildJobs(): JobDefinition[] {
 
         const { buildPreviousWeek } = await import('../memory/timeline/build.js');
         const r = await buildPreviousWeek();
+        if (r.built) {
+          // 周一凌晨：周记写完、聊天记录切断之后，把前两周的周记递到他眼前一次
+          const { queueMondayJournals } = await import('../memory/timeline/pending.js');
+          const queued = await queueMondayJournals();
+          if (queued) log.info('前两周的周记已排好，下一次开口会递给他一次');
+        }
         await markRan('weekly_journal', { built: r.built, label: r.label, memories: r.memories });
         // 写完了立刻生效，不等缓存过期
         invalidateTimelineCache();

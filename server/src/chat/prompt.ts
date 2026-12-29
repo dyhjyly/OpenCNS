@@ -1,7 +1,6 @@
 import type { RecallCandidate } from '../memory/recall/index.js';
 import type { ActorNames } from './store.js';
 import { getSetting } from '../settings/index.js';
-import { affectProtocol } from '../affect/engine.js';
 
 /**
  * 对话侧的提示词。
@@ -21,7 +20,7 @@ import { affectProtocol } from '../affect/engine.js';
 export function buildIdentityPrompt(actors: ActorNames): string {
   /* 她在设置里自己写的那段，接在身份提示词末尾（越靠后权重越高） */
   const extra = String(getSetting('prompt.extra', '') ?? '').trim();
-  const tail = extra ? `\n\n━━━━━━━━━━ 她另外交代的 ━━━━━━━━━━\n\n${extra}` : '';
+  const tail = extra ? `\n\n━━━━━━━━━━ 小鱼另外交代的 ━━━━━━━━━━\n\n${extra}` : '';
   /*
    * 情绪协议**不放在这里**。
    * 放 system 时他一次都没带过标签（上下文七万字，协议在开头，生成时早忘了）。
@@ -147,14 +146,12 @@ export interface ContextBlockInput {
   now?: string[];
   /** 门铃：只有关键词和编号，没有内容（memory/doorbell.ts 生成） */
   doorbell?: string;
-  /** 时间树（周摘要 / 月档案） */
-  timeline?: string[];
   /** 此刻的欲望底色 */
   driveHints?: string[];
-  /** 这一轮的心境背景（affect/engine.ts 生成，一次性） */
-  affect?: string;
   /** 他自己定的闹钟（还没到）：时间 + 理由 + 要不要关 */
   alarm?: string;
+  /** 周一凌晨主动递给他的前两周周记（只递一次） */
+  journal?: string;
 }
 
 /** 动态上下文：现在是几点、这一轮该想起什么、此刻是什么底色 */
@@ -166,10 +163,6 @@ export function buildContextBlock(input: ContextBlockInput): string {
     parts.push(...input.now, '');
   }
 
-  if (input.timeline && input.timeline.length > 0) {
-    parts.push('【最近这些天】', ...input.timeline.map((t) => `· ${t}`), '');
-  }
-
   // 记忆不再往这里塞内容。
   // 林遇的原话："只需要一个门铃提醒就好了"——给关键词和编号，让他自己决定翻不翻。
   // 塞内容的结果是：那些第三人称的老摘要混进他的语气里，他连"哪些是我说的"都分不清。
@@ -179,20 +172,21 @@ export function buildContextBlock(input: ContextBlockInput): string {
 
   if (input.driveHints && input.driveHints.length > 0) {
     parts.push(
-      '【此刻的状态】',
-      '（这是你自己的状态，不是要你做什么。可以完全不理它；也可以让它影响你的语气和你想不想说。',
-      '它不会替你说话——要不要说、说什么，是你自己的事。）',
+      '【我此刻的状态】',
+      '（这是我自己的状态，不是要我去做什么。我可以完全不理它；也可以让它影响我的语气和我想不想说。',
+      '它不会替我说话——要不要说、说什么，是我自己的事。）',
       ...input.driveHints.map((d) => `· ${d}`),
       '',
     );
   }
 
-  if (input.affect && input.affect.trim()) {
-    parts.push('【你此刻的心境】', '（这是你自己刚才的状态，不是她说的。可以不理它，也可以让它影响语气。）', input.affect, '');
-}
 
   if (input.alarm && input.alarm.trim()) {
     parts.push(input.alarm, '');
+  }
+
+  if (input.journal && input.journal.trim()) {
+    parts.push(input.journal, '');
   }
 
   if (parts.length === 0) return '';
@@ -208,23 +202,14 @@ export function buildContextBlock(input: ContextBlockInput): string {
   const reminder = extraReminder
     ? `（提醒：${extraReminder}）`
     : // 第一人称版提示词开头已经有完整规则，这里只留最短的一句贴着生成位置
-      '（提醒：跟她说话用"你"或昵称，括号里的动作也一样——「（看着你）」不是「（看着她）」。）';
+      '（提醒：跟小鱼说话用"你"或昵称，括号里的动作也一样——「（看着你）」不是「（看着她）」。）';
 
   return [
-    '以下是这一轮的背景，不是她刚说的话。',
-    '（历史消息前面的 [MM-DD HH:mm] 是系统加的时间标记，用来让你知道那是什么时候说的；',
-    '你自己说话的时候不要写这种时间标记。）',
+    '以下是我这一轮的背景，不是小鱼刚说的话。',
+    '（历史消息前面的 [MM-DD HH:mm] 是系统加的时间标记，用来让我知道那是什么时候说的；',
+    '我自己说话的时候不要写这种时间标记。）',
     '',
     ...parts,
-    '',
-    /*
-     * 情绪协议放在这里，不放在 system。
-     *
-     * 实测：放 system 时他一次都没带过标签 —— 上下文七万字，协议在开头，
-     * 生成时早就"忘"了。放在最后一条消息里、紧挨着生成，他才照做。
-     */
-    '【心境记录】',
-    affectProtocol(),
     '',
     reminder,
   ].join('\n');
