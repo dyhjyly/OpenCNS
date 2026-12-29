@@ -55,34 +55,36 @@ export async function inspectMetronome(): Promise<MetronomeState> {
   let due = false;
   let reason = '';
 
-  if (silentMs !== null && silentMs < QUIET_AFTER_MS) {
+  const nextRaw = String(getSetting('wake.next_at', '') ?? '').trim();
+  const nextAt = nextRaw ? new Date(nextRaw).getTime() : NaN;
+
+  if (Number.isFinite(nextAt) && nextAt <= now.getTime()) {
+    /*
+     * 他定的闹钟到点了 —— 即使她刚说过话也要响。
+     *
+     * 之前"她刚说过话就静默"的判断在前面，把闹钟整个盖掉了：
+     * 他定了 10 分钟，可她一直在聊，闹钟就得等她安静 15 分钟才响，
+     * 看起来就像"定的 10 分钟从来没响过"。
+     * 她说话时会给一张小纸条让他决定关不关；没关，就按时响。
+     */
+    due = true;
+    reason = '到他自己定的醒来时间了';
+  } else if (silentMs !== null && silentMs < QUIET_AFTER_MS) {
     reason = '她刚说过话，节拍器静默';
   } else if (sinceAnchorMs === null) {
     due = true;
     reason = '还没有任何对话记录，可以开第一个机会窗';
+  } else if (Number.isFinite(nextAt)) {
+    const leftMin = Math.max(1, Math.round((nextAt - now.getTime()) / 60_000));
+    const when = new Date(nextRaw).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+    due = false;
+    reason = `他自己定了下次醒来：${when}（还有约 ${leftMin} 分钟）`;
+  } else if (sinceAnchorMs < WAKE_INTERVAL_MS) {
+    const leftMin = Math.round((WAKE_INTERVAL_MS - sinceAnchorMs) / 60_000);
+    reason = leftMin < 60 ? `还没到 2 小时，还差约 ${leftMin} 分钟` : `还没到 2 小时，还差约 ${(leftMin / 60).toFixed(1)} 小时`;
   } else {
-    /*
-     * 他自己定的下一次醒来时间优先。
-     * 没定 → 按原来的 2 小时间隔（下面那两行）。
-     */
-    const nextRaw = String(getSetting('wake.next_at', '') ?? '').trim();
-    const nextAt = nextRaw ? new Date(nextRaw).getTime() : NaN;
-
-    if (Number.isFinite(nextAt) && nextAt > now.getTime()) {
-      const leftMin = Math.max(1, Math.round((nextAt - now.getTime()) / 60_000));
-      const when = new Date(nextRaw).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
-      due = false;
-      reason = `他自己定了下次醒来：${when}（还有约 ${leftMin} 分钟）`;
-    } else if (Number.isFinite(nextAt)) {
-      due = true;
-      reason = '到他自己定的醒来时间了';
-    } else if (sinceAnchorMs < WAKE_INTERVAL_MS) {
-      const leftMin = Math.round((WAKE_INTERVAL_MS - sinceAnchorMs) / 60_000);
-      reason = leftMin < 60 ? `还没到 2 小时，还差约 ${leftMin} 分钟` : `还没到 2 小时，还差约 ${(leftMin / 60).toFixed(1)} 小时`;
-    } else {
-      due = true;
-      reason = '机会窗到了';
-    }
+    due = true;
+    reason = '机会窗到了';
   }
 
   return { now, lastHerMessageAt, lastWakeAt, silentMs, sinceAnchorMs, due, reason };
