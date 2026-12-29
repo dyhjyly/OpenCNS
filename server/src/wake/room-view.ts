@@ -122,6 +122,6 @@ async function insightsRows(): Promise<{ id: string; content: string; status: st
     `select id::text, content, status, witness_days
        from insights where status <> 'dropped'
       order by (status = 'established') desc, created_at desc
-      limit 12`,
+      limit 300`,
   ).catch(() => []);
 }
