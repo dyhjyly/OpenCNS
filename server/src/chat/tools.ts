@@ -64,8 +64,8 @@ const TOOLS: ToolDef[] = [
       parameters: {
         type: 'object',
         properties: {
-          from: { type: 'string', description: '从哪一天开始（YYYY-MM-DD）' },
-          to: { type: 'string', description: '到哪一天（YYYY-MM-DD）' },
+          from: { type: 'string', description: '从哪一天开始（YYYY-MM-DD，年份用今天的年份，不是 2025）' },
+          to: { type: 'string', description: '到哪一天（YYYY-MM-DD，年份用今天的年份，不是 2025）' },
           kind: { type: 'string', enum: ['week', 'month', 'all'], description: '只翻周记还是只翻月记，默认都翻' },
           limit: { type: 'integer', description: '最多读几段，默认 4' },
         },
@@ -537,7 +537,21 @@ async function execTool(call: ToolCall): Promise<string> {
         to = d.toISOString().slice(0, 10);
       }
 
-      const hit = want.filter((p) => p.end >= from && p.start <= to).slice(0, limit);
+      let hit = want.filter((p) => p.end >= from && p.start <= to).slice(0, limit);
+      let note = '';
+      if (hit.length === 0) {
+        /*
+         * 年份写错时兜一下：模型常把 2026 写成 2025（训练里的旧年份）。
+         * 按"月-日"再找一遍；找到了就说明年份不对，照样给。
+         */
+        const mmdd = (s: string) => s.slice(5);
+        const lo = mmdd(from);
+        const hi = mmdd(to);
+        hit = want
+          .filter((p) => mmdd(p.end) >= lo && mmdd(p.start) <= hi)
+          .slice(0, limit);
+        if (hit.length > 0) note = `（按 ${from} ~ ${to} 没找到，年份可能写错了；按月份日子找到这些）\n`;
+      }
       if (hit.length === 0) return `（${from} ~ ${to} 这段时间我没有写过的周记 / 月记）`;
 
       const chunks: string[] = [];
@@ -545,7 +559,7 @@ async function execTool(call: ToolCall): Promise<string> {
         const body = await readPeriodContent(p);
         if (body.trim()) chunks.push(`【${p.kind === 'week' ? '周记' : '月记'} ${p.start} ~ ${p.end}】\n${body.trim()}`);
       }
-      return chunks.join('\n\n').slice(0, 12000);
+      return (note + chunks.join('\n\n')).slice(0, 12000);
     }
 
     case 'mark_important': {
