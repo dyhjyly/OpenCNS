@@ -1060,6 +1060,45 @@ export function startHttpServer(): Server {
     }
   });
 
+  /* 「他做的」：他写的网页 / 文件 —— 列表、原文（打开 / 保存）、删掉 */
+  app.get('/admin/pages', requireToken, async (_req, res) => {
+    try {
+      const { listPages } = await import('../files/pages.js');
+      return res.json({ ok: true, items: await listPages() });
+    } catch (err) {
+      return res.status(500).json(errFields(err));
+    }
+  });
+
+  app.get('/admin/pages/:name/raw', requireToken, async (req, res) => {
+    try {
+      const { readPage } = await import('../files/pages.js');
+      const file = await readPage(String(req.params.name));
+      if (!file) return res.status(404).json({ error: 'not_found' });
+      res.setHeader('content-type', file.mime);
+      res.setHeader('cache-control', 'no-store');
+      const download = String(req.query.download ?? '') === '1';
+      res.setHeader(
+        'content-disposition',
+        `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      );
+      return res.send(file.content);
+    } catch (err) {
+      return res.status(500).json(errFields(err));
+    }
+  });
+
+  app.delete('/admin/pages/:name', requireToken, async (req, res) => {
+    try {
+      const { deletePage } = await import('../files/pages.js');
+      const ok = await deletePage(String(req.params.name));
+      if (!ok) return res.status(404).json({ error: 'not_found' });
+      return res.json({ ok: true });
+    } catch (err) {
+      return res.status(500).json(errFields(err));
+    }
+  });
+
   app.get('/chat/history', requireToken, async (req, res) => {
     try {
       let sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : '';

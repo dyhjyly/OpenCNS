@@ -2,7 +2,7 @@ import { log } from '../logger.js';
 import { listDrives } from '../drives/state.js';
 import { bandOf, DRIVE_BY_KEY } from '../drives/definitions.js';
 import { checkProactiveGates } from '../drives/gates.js';
-import type { WakeOutcome, WakeSignals } from './decide.js';
+import type { WakeOutcome, WakeSignals } from './types.js';
 import { inspectMetronome, recordWake, type MetronomeState } from './metronome.js';
 
 /**

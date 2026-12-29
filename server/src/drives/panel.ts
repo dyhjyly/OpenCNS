@@ -1,103 +1,73 @@
-import { many, one } from '../db/pool.js';
+import { one } from '../db/pool.js';
 import { listDrives } from './state.js';
-import { DRIVE_BY_KEY } from './definitions.js';
-import { log, errFields } from '../logger.js';
+import { DRIVES, DRIVE_BY_KEY, bandOf } from './definitions.js';
+import { GATE_LIMITS } from './gates.js';
 
 /**
- * 心境面板：把欲望系统摊开给她看。
+ * 欲望面板：把他这边的十二维状态摊开给她看。
  *
- * 参考她给的那张图（心境 / 当下情感 / 情绪底色 / 真心话 / 愿望清单），
- * 但**用我们真实的维度**，不为了长得像而硬套别人的六个轴。
+ * 心境状态机移除之后，这里就只剩欲望了：
+ *   · 全部 12 维按 关系 / 认知 / 闸门 三层排开，每维给数值、相对上一次的变化、来由
+ *   · 真心话：最近一条醒来时写下的经历
+ *   · 愿望清单：高出基线最多的两维，出口在做什么
  *
- * 一条原则：这里每一个数字都必须能回答"它是怎么来的"。
- * 所以雷达图下直接写清"这一格来自哪个欲望"，底色来自真实记忆的情感值。
+ * 一条原则不变：每个数字都要能回答"它是怎么来的"。
  */
 
-export interface MindAxis {
+export interface MindDrive {
   key: string;
   label: string;
+  layer: string;
   /** 0~100 */
   value: number;
-  /** 相对上一次变化的百分点（正数是涨） */
+  /** 基线 0~100 */
+  baseline: number;
+  /** 相对上一次变化的百分点（正数涨） */
   delta: number;
   band: string;
-  layer: string;
-  /** 这个欲望此刻在做什么 */
+  /** 这一轮为什么涨/落（没有就是空的） */
+  reason: string;
+  /** 这一维平时指向什么行动 */
   doing: string;
+  /** 没有来由时显示的原始信号说明 */
+  signal: string;
+  /** 闸门是否正在压着主动行为（只有 累 / 烦 会 true） */
+  blocked: boolean;
 }
 
 export interface MindPanel {
   at: string;
   sinceLastWakeMinutes: number | null;
   lastWakeDecision: string | null;
-  radar: MindAxis[];
-  mood: {
-    pleasure: number | null;
-    arousal: number | null;
-    initiative: number | null;
-    /** 这些数字是从哪来的 */
-    source: string;
-  };
+  drives: MindDrive[];
   truth: { text: string; at: string; kind: string } | null;
   wishes: { rank: number; text: string; from: string }[];
-  gates: { key: string; label: string; value: number; blocked: boolean }[];
 }
 
-const LABELS: Record<string, string> = {
-  intimacy: '亲密',
-  missing: '想你',
-  concern: '记挂',
-  urge_to_speak: '想说',
-  urge_to_make: '想动手',
-  curiosity: '好奇',
-  fatigue: '累',
-  irritation: '烦',
-  anticipation: '盼',
-  guilt: '愧',
-  wander: '想逛',
-  solitude: '想独处',
-};
-
-/** 雷达上那六个：关系层 + 认知层里最能说明"他此刻是谁"的 */
-const RADAR_KEYS = ['intimacy', 'missing', 'concern', 'urge_to_speak', 'urge_to_make', 'curiosity'];
-const GATE_KEYS = ['fatigue', 'irritation'];
-
-const bandOf = (v: number): string => {
-  if (v >= 0.75) return '很浓';
-  if (v >= 0.55) return '明显';
-  if (v >= 0.35) return '有一点';
-  if (v >= 0.15) return '很淡';
-  return '几乎没有';
+const GATE_THRESHOLD: Record<string, number> = {
+  fatigue: GATE_LIMITS.fatigueMax,
+  irritation: GATE_LIMITS.irritationMax,
 };
 
 export async function getMindPanel(): Promise<MindPanel> {
-  const drives = await listDrives().catch(() => []);
-  const byKey = new Map(drives.map((d) => [d.drive_key, d]));
+  const rows = await listDrives().catch(() => []);
+  const byKey = new Map(rows.map((d) => [d.drive_key, d]));
 
-  const radar: MindAxis[] = RADAR_KEYS.map((key) => {
-    const d = byKey.get(key);
-    const def = DRIVE_BY_KEY.get(key);
-    const value = d ? Math.round(d.value * 100) : 0;
+  const drives: MindDrive[] = DRIVES.map((def) => {
+    const d = byKey.get(def.key);
+    const v = d ? Number(d.value) : def.baseline;
     return {
-      key,
-      label: LABELS[key] ?? key,
-      value,
-      delta: d ? Math.round(d.trend * 100) : 0,
-      band: bandOf(d?.value ?? 0),
-      layer: def?.layer ?? '',
-      doing: def?.outlet ?? '',
-    };
-  });
-
-  const gates = GATE_KEYS.map((key) => {
-    const d = byKey.get(key);
-    const v = d?.value ?? 0;
-    return {
-      key,
-      label: LABELS[key] ?? key,
+      key: def.key,
+      label: def.label,
+      layer: def.layer,
       value: Math.round(v * 100),
-      // 闸门的实际含义：累或烦超过 0.6 就会压住主动行为
-      blocked: v >= 0.6,
+      baseline: Math.round(def.baseline * 100),
+      delta: d ? Math.round((Number(d.trend) || 0) * 100) : 0,
+      band: bandOf(v),
+      reason: d?.last_reason_text?.trim() || '',
+      doing: def.outlet,
+      signal: def.signal,
+      blocked: def.key in GATE_THRESHOLD ? v > GATE_THRESHOLD[def.key]! : false,
     };
   });
 
@@ -109,56 +79,6 @@ export async function getMindPanel(): Promise<MindPanel> {
     ? Math.max(0, Math.round((Date.now() - new Date(lastWake.created_at).getTime()) / 60_000))
     : null;
 
-  /*
-   * 情绪底色。
-   *
-   * 原来这里取 memory_items 的 emotion_valence / emotion_arousal —— 但那两列
-   * 是压缩管线写的，管线关了之后**一直是空**，所以"愉悦度/唤醒度"永远 null。
-   *
-   * 现在：有真实标注就用标注；没有就从欲望系统推（每个数都能倒推回哪一个欲望，
-   * 符合这个面板的规矩）。来源字段也跟着说清楚。
-   */
-  const emo = await one<{ valence: number | null; arousal: number | null; n: number }>(
-    `select avg(emotion_valence)::float as valence,
-            avg(emotion_arousal)::float as arousal,
-            count(*)::int as n
-       from memory_items
-      where state = 'active'
-        and ingested_at > now() - interval '7 days'
-        and emotion_valence is not null`,
-  ).catch(() => null);
-
-  const dv = (k: string) => byKey.get(k)?.value ?? 0;
-  // 愉悦：亲密、期待往上拉；烦躁、累往下压
-  const derivedPleasure = Math.max(
-    0,
-    Math.min(1, 0.35 + 0.5 * dv('intimacy') + 0.3 * dv('anticipation') - 0.45 * dv('irritation') - 0.3 * dv('fatigue')),
-  );
-  // 唤醒：想说、想动、惦记、烦，都让人醒着
-  const derivedArousal = Math.max(
-    0,
-    Math.min(1, 0.2 + 0.45 * dv('urge_to_speak') + 0.3 * dv('urge_to_make') + 0.3 * dv('missing') + 0.35 * dv('irritation')),
-  );
-
-  const to100 = (v: number | null | undefined, lo: number, hi: number) =>
-    v === null || v === undefined ? null : Math.round(((v - lo) / (hi - lo)) * 100);
-
-  const hasReal = (emo?.n ?? 0) > 0;
-  /*
-   * 愉悦度 / 唤醒度：有记忆里的情感标注就用它，没有就从欲望换算。
-   * （心境状态机已经移除了，这里回到原来那套算法。）
-   */
-  const pleasure = hasReal ? to100(emo?.valence ?? null, -1, 1) : Math.round(derivedPleasure * 100);
-  const arousal = hasReal ? to100(emo?.arousal ?? null, 0, 1) : Math.round(derivedArousal * 100);
-  const moodSource = hasReal
-    ? `近 7 天 ${emo!.n} 条记忆的情感标注`
-    : '从欲望换算（亲密/期待/想说/想动 减去 烦躁/累）；记忆里还没有情感标注';
-
-  const initiative =
-    byKey.has('urge_to_speak') || byKey.has('urge_to_make')
-      ? Math.round((((byKey.get('urge_to_speak')?.value ?? 0) + (byKey.get('urge_to_make')?.value ?? 0)) / 2) * 100)
-      : null;
-
   // 真心话：他自己最近写下的那句话（醒来的经历）
   let truth: MindPanel['truth'] = null;
   try {
@@ -169,13 +89,13 @@ export async function getMindPanel(): Promise<MindPanel> {
     );
     if (e) truth = { text: e.content, at: e.ingested_at, kind: '醒来时写的' };
   } catch (err) {
-    log.warn('读真心话失败', errFields(err));
+    /* 读不到真心话不影响面板 */
   }
 
-  // 愿望清单：现在最想做的两件，来自最强的两个欲望的出口。
-  // 闸门层（累 / 烦）不算愿望 —— 它们的"出口"是"压低主动行为"，写进清单会很好笑。
+  // 愿望清单：现在最想做的两件，来自高出基线最多的两维的出口。
+  // 闸门层（累 / 烦）不算愿望 —— 它们的"出口"是"压低主动行为"。
   const WISH_EXCLUDE = new Set(['fatigue', 'irritation']);
-  const wishes = drives
+  const wishes = rows
     .filter((d) => !WISH_EXCLUDE.has(d.drive_key))
     .filter((d) => d.value - d.baseline > 0.03)
     .sort((a, b) => b.value - b.baseline - (a.value - a.baseline))
@@ -183,7 +103,7 @@ export async function getMindPanel(): Promise<MindPanel> {
     .map((d, i) => ({
       rank: i + 1,
       text: DRIVE_BY_KEY.get(d.drive_key)?.outlet ?? '',
-      from: LABELS[d.drive_key] ?? d.drive_key,
+      from: DRIVE_BY_KEY.get(d.drive_key)?.label ?? d.drive_key,
     }))
     .filter((w) => w.text && !w.text.startsWith('（'));
 
@@ -191,15 +111,8 @@ export async function getMindPanel(): Promise<MindPanel> {
     at: new Date().toISOString(),
     sinceLastWakeMinutes,
     lastWakeDecision: lastWake?.decision ?? null,
-    radar,
-    mood: {
-      pleasure,
-      arousal,
-      initiative,
-      source: moodSource,
-    },
+    drives,
     truth,
     wishes,
-    gates,
   };
 }

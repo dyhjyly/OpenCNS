@@ -1253,6 +1253,34 @@ body.mom-manage .mom-item { padding-top: 26px }
 .mg.on {
   color: var(--card); background: var(--accent); border-color: var(--accent);
 }
+/* 欲望面板：十二维条形 */
+.drv-row { padding: 9px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent) }
+.drv-row:last-child { border-bottom: 0 }
+.drv-top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px }
+.drv-label { font-family: var(--f-title); font-weight: 700; font-size: 14.5px }
+.drv-label em {
+  font-style: normal; font-size: 10px; color: var(--card); background: var(--accent);
+  border-radius: 999px; padding: 1px 6px; margin-left: 6px; font-family: var(--f-title);
+}
+.drv-band { font-size: 11px; color: var(--muted) }
+.drv-num { margin-left: auto; font-family: var(--f-body-en); font-size: 12.5px; color: var(--text) }
+.drv-num i { font-style: normal; color: var(--accent); font-size: 10px; margin-left: 4px }
+.drv-row .mb-track { display: block }
+.drv-why { font-size: 11.5px; color: var(--muted); line-height: 1.55; margin-top: 6px }
+.drv-row.blocked .drv-label { color: var(--accent) }
+
+/* 工具 · 他做的 */
+.pg-list { display: flex; flex-direction: column; gap: 4px }
+.pg-row {
+  display: flex; align-items: center; gap: 10px; padding: 10px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+}
+.pg-row:last-child { border-bottom: 0 }
+.pg-main { flex: 1; min-width: 0 }
+.pg-name { font-family: var(--f-title); font-weight: 700; font-size: 14px; line-height: 1.4; word-break: break-all }
+.pg-meta { font-size: 10.5px; color: var(--muted); margin-top: 3px; word-break: break-all }
+.pg-acts { display: flex; gap: 6px; flex: 0 0 auto }
+.pg-acts .mini { text-decoration: none; display: inline-flex; align-items: center }
 
 /* ═══════════════ 工具 ═══════════════ */
 .tool-grid {

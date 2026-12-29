@@ -6,7 +6,7 @@ import { getActorNames } from '../chat/store.js';
 import { loadContextHistory } from '../chat/context.js';
 import { appendMessage } from '../chat/store.js';
 import { renderNowBlock, getNowSnapshot } from '../time/clock.js';
-import type { WakeSignals } from './decide.js';
+import type { WakeSignals } from './types.js';
 
 /**
  * 醒来 = 一次不用她开口的对话。
