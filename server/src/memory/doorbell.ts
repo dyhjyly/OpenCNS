@@ -109,5 +109,37 @@ export function buildDoorbell(recalled: RecallCandidate[], userText: string): Do
   return { block, ids: recalled.map((r) => r.id), keywords, items };
 }
 
+/**
+ * 「想明白的事」的门铃（只挂已立住的）。
+ *
+ * 她这句话和某条已立住的"我觉得"有相同的关键词时，只给标题 + 编号，
+ * 让他自己用 get_insights 去翻完整的；不把正文硬塞进上下文。
+ */
+export function buildInsightDoorbell(
+  userText: string,
+  insights: { id: string; content: string }[],
+  limit = 2,
+): string {
+  if (insights.length === 0) return '';
+  const mine = bigrams(userText);
+  if (mine.size === 0) return '';
+  const scored = insights
+    .map((it) => {
+      const theirs = bigrams(it.content);
+      let n = 0;
+      for (const g of mine) if (theirs.has(g)) n++;
+      return { it, n };
+    })
+    .filter((x) => x.n >= 2)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, limit);
+  if (scored.length === 0) return '';
+  return [
+    '【想明白的事】小鱼这句话，撞上我以前想明白过的几件事。这里只给标题：',
+    ...scored.map((s, i) => `· #${i + 1} ${topicOf(s.it.content)}｜编号 ${s.it.id.slice(0, 8)}`),
+    '要完整的就用 get_insights（established）翻。对不上就当没看见，别凭标题编。',
+  ].join('\n');
+}
+
 // 类型放最后，避免和上面的实现混在一起读
 import type { RecallCandidate } from './recall/index.js';

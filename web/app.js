@@ -1296,7 +1296,8 @@ async function pageWake() {
         ? r.insights.map((i) => `
           <div class="insight-item">
             <div class="insight-when">
-              ${i.status === 'established' ? '已立住' : '候选'} · 见证 ${i.witnessCount}/3 天
+              <span>${i.status === 'established' ? '已立住' : '候选'} · 见证 ${i.witnessCount}/3 天</span>
+              <button class="mini ghost" data-drop="${esc(i.id)}">丢掉</button>
             </div>
             <div class="insight-body">${esc(i.content)}</div>
           </div>`).join('')
@@ -1320,6 +1321,17 @@ async function pageWake() {
       toast('失败：' + err.message, 2600);
     }
   });
+
+  main.querySelectorAll('[data-drop]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      try {
+        await api(`/insights/${encodeURIComponent(b.dataset.drop)}/drop`, { method: 'POST' });
+        toast('丢掉了', 1400);
+        pageWake();
+      } catch (err) {
+        toast('丢不掉：' + err.message, 2400);
+      }
+    }));
 }
 
 /* ─────────── 占位页 ─────────── */

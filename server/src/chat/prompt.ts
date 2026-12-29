@@ -146,6 +146,8 @@ export interface ContextBlockInput {
   now?: string[];
   /** 门铃：只有关键词和编号，没有内容（memory/doorbell.ts 生成） */
   doorbell?: string;
+  /** 想明白的事·门铃：撞上已立住的"我觉得"时只给标题 */
+  insights?: string;
   /** 此刻的欲望底色 */
   driveHints?: string[];
   /** 他自己定的闹钟（还没到）：时间 + 理由 + 要不要关 */
@@ -168,6 +170,10 @@ export function buildContextBlock(input: ContextBlockInput): string {
   // 塞内容的结果是：那些第三人称的老摘要混进他的语气里，他连"哪些是我说的"都分不清。
   if (input.doorbell && input.doorbell.length > 0) {
     parts.push(input.doorbell, '');
+  }
+
+  if (input.insights && input.insights.trim()) {
+    parts.push(input.insights, '');
   }
 
   if (input.driveHints && input.driveHints.length > 0) {

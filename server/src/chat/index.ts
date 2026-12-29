@@ -4,7 +4,7 @@ import { log, errFields } from '../logger.js';
 import { many } from '../db/pool.js';
 import { chatText, chatTextStream, type ChatMessage, type ContentPart } from '../llm/client.js';
 import { readTextUpload, readUpload } from './uploads.js';
-import { buildDoorbell } from '../memory/doorbell.js';
+import { buildDoorbell, buildInsightDoorbell } from '../memory/doorbell.js';
 import { renderPersona, listPersonaTitles } from '../persona/index.js';
 import { runToolPass } from './tools.js';
 import { loadContextHistory } from './context.js';
@@ -179,6 +179,12 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
   // 门铃：只给关键词和编号，不给内容。要看原文他自己用 recall_memory
   const doorbell = buildDoorbell(rec.recalled, text);
 
+  /* 「想明白的事」门铃：只挑已经立住的，撞上关键词才出现 */
+  const insightBell = await import('../memory/insights.js')
+    .then(({ listInsights }) => listInsights('established'))
+    .then((list) => buildInsightDoorbell(text, list))
+    .catch(() => '');
+
   /* 他自己定的闹钟：还没到就递时间+理由，没定就告诉他聊天里也能定 */
   const alarmNote = await import('../wake/alarm.js')
     .then(({ alarmContextNote }) => alarmContextNote())
@@ -195,6 +201,7 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
     driveHints,
     now: renderNowBlock(nowSnapshot),
     doorbell: doorbell.block,
+    insights: insightBell,
     alarm: alarmNote,
     journal: journalNote,
   });

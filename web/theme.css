@@ -940,10 +940,7 @@ body.mom-manage .mom-item { padding-top: 26px }
 
 /* 他想明白的事 */
 .insight-item { margin-bottom: 12px }
-.insight-when {
-  font-family: var(--f-body-en); font-size: 10.5px; color: var(--muted);
-  letter-spacing: .06em; margin-bottom: 4px;
-}
+.insight-when { display: flex; align-items: center; justify-content: space-between; gap: 10px }
 .insight-body { font-size: 13px; line-height: 1.8 }
 
 /* 合并记录 */
