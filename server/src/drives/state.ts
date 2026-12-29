@@ -144,13 +144,19 @@ export async function driftTowardBaseline(elapsedMinutes: number, ratePerMinute:
   for (const r of rows) {
     const factor = Math.min(0.5, ratePerMinute * elapsedMinutes);
     const next = r.value + (r.baseline - r.value) * factor;
-    if (Math.abs(next - r.value) < 0.002) continue;
+    /*
+     * 以前这里有个 `if (Math.abs(next - r.value) < 0.002) continue;`：
+     * 正好停在基线上的那几维一直不写 updated_at，于是 tick.ts 里按
+     * `min(updated_at)` 算出来的 elapsed 永远巨大 → 每 5 分钟都按 0.5 拉回基线。
+     * 结果就是所有维度都趴在基线上、一次都涨不起来（2026-12 发现的 bug）。
+     * 现在每维每轮都写一次（哪怕值没变），elapsed 才是真正的"距上一轮"。
+     */
     await query(
       `update drive_state set value = $2, trend = $3, updated_at = now(), last_reason_code = 'drift'
         where drive_key = $1`,
       [r.drive_key, next, Number((next - r.value).toFixed(4))],
     );
-    changed++;
+    if (Math.abs(next - r.value) >= 0.002) changed++;
   }
   return changed;
 }

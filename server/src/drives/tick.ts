@@ -56,7 +56,7 @@ export async function runDriveTick(): Promise<DriveTickResult> {
       ...(await applyDeltas([
         {
           key: 'missing',
-          delta: Math.min(0.12, 0.02 * overtime),
+          delta: Math.min(0.02, 0.003 * overtime),
           reasonCode: 'silence',
           reasonText: `她已经${coarseDuration(hours)}没出现了`,
           source: 'silence',
@@ -64,7 +64,7 @@ export async function runDriveTick(): Promise<DriveTickResult> {
         },
         {
           key: 'urge_to_speak',
-          delta: Math.min(0.1, 0.015 * overtime),
+          delta: Math.min(0.015, 0.0025 * overtime),
           reasonCode: 'silence',
           reasonText: '攒了一些没说的话',
           source: 'silence',
@@ -79,7 +79,7 @@ export async function runDriveTick(): Promise<DriveTickResult> {
     await applyDeltas([
       {
         key: 'fatigue',
-        delta: Math.min(0.03, 0.0006 * elapsed),
+        delta: Math.min(0.02, 0.0004 * elapsed),
         reasonCode: 'wakefulness',
         reasonText: '一直醒着',
         source: 'decay',
