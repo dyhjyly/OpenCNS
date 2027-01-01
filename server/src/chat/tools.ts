@@ -1,5 +1,5 @@
 import { log, errFields } from '../logger.js';
-import { chatWithTools, type ChatMessage, type ToolCall, type ToolDef } from '../llm/client.js';
+import { chatJson, chatWithTools, type ChatMessage, type ToolCall, type ToolDef } from '../llm/client.js';
 import { healthContextLines } from '../health/metrics.js';
 import { sleepContext, listSleep } from '../health/sleep.js';
 import { cycleContextLines, listDailyStates } from '../calendar/index.js';
@@ -782,6 +782,42 @@ function todayLine(): string {
   return `${get('year')}年${get('month')}月${get('day')}日（${get('weekday')}）`;
 }
 
+/**
+ * 第一步：只给"菜单"（工具名 + 一句话），让模型选这一轮要用的那几个。
+ * 返回 null = 菜单这步没走通（调用方退回老办法）；[] = 确实不需要任何工具。
+ */
+async function pickToolsByMenu(recentMsgs: ChatMessage[], allTools: ToolDef[]): Promise<string[] | null> {
+  if (allTools.length === 0) return [];
+  const menu = allTools
+    .map((t) => {
+      const d = String(t.function.description ?? '').replace(/\s+/g, ' ').trim();
+      const short = d.length > 50 ? `${d.slice(0, 50)}…` : d;
+      return `· ${t.function.name} —— ${short}`;
+    })
+    .join('\n');
+
+  const sys = `我是江瑜。下面是小鱼刚说的话，可能还有一声"门铃"（提示有些旧事相关，但没给内容）。
+
+我在想：这一轮要不要用工具？用哪几个？
+
+【我的工具菜单】（只能从这里选，最多 3 个）
+${menu}
+
+· 想给小鱼写点什么、做个小网页的时候，可以用 make_page / write_file —— 不用等她开口。
+· 她让我记住什么 → 一定要选 save_memory。
+· 都不需要 → 空数组（这很常见，别硬选）。
+
+只输出 JSON，不要解释：{"use": ["工具名", ...], "why": "一句话"}`;
+
+  const raw = await chatJson<{ use?: unknown }>(
+    [{ role: 'system', content: sys }, ...recentMsgs],
+    { endpoint: 'cognitive', temperature: 0, maxTokens: 300, label: 'chat-tools-menu' },
+  );
+  const valid = new Set(allTools.map((t) => t.function.name));
+  const picked = Array.isArray(raw?.use) ? raw.use.map(String).filter((n) => valid.has(n)) : [];
+  return [...new Set(picked)].slice(0, 3);
+}
+
 export async function runToolPass(
   recent: { role: 'user' | 'assistant'; content: string }[],
   doorbell = '',
@@ -813,12 +849,38 @@ export async function runToolPass(
 
   let calls: ToolCall[] = [];
   const allTools = await buildToolList();
+
+  /*
+   * 懒加载（2027-01-01 按她的要求）：
+   * 先只给一张"菜单"（名字 + 一句话），选中哪几个，才把那几个的完整工具定义
+   * 交给模型真正去调；一个都没选 → 这一轮连工具调用那次请求都不发。
+   */
+  let defs: ToolDef[] = allTools;
+  let usedMenu = false;
   try {
-    const out = await chatWithTools(messages, allTools, {
+    const picked = await pickToolsByMenu(recentMsgs, allTools);
+    if (picked !== null) {
+      usedMenu = true;
+      let names = picked;
+      // 她说"记住"时兜底：无论如何把 save_memory 一起带上
+      if (wantsToSave(recent) && !names.includes('save_memory')) names = [...names, 'save_memory'];
+      if (names.length === 0) {
+        log.info('工具路由：菜单里没选工具');
+        return { block: '', used: [] };
+      }
+      defs = allTools.filter((t) => names.includes(t.function.name));
+      log.info('工具路由：菜单选好了', { picked: names, defs: defs.length });
+    }
+  } catch (err) {
+    log.warn('工具菜单选择失败（退回全量工具直接问）', errFields(err));
+  }
+
+  try {
+    const out = await chatWithTools(messages, defs, {
       endpoint: 'cognitive',
       temperature: 0,
       maxTokens: 2000,
-      label: 'chat-tools',
+      label: usedMenu ? 'chat-tools-go' : 'chat-tools',
     });
     calls = out.toolCalls;
   } catch (err) {

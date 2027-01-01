@@ -74,17 +74,37 @@ export async function runDriveTick(): Promise<DriveTickResult> {
     );
   }
 
-  // 3) 清醒时长带来的疲惫（很慢：约 60 小时从 0.1 涨到 0.7）
+  /*
+   * 3) 疲惫：只涨不落是 bug（"休息"那半句一直没实现，实测她离开好几个小时它也只会涨）。
+   *
+   * 现在：
+   *   · 她还在（2 小时内说过话）→ 我一直醒着，慢慢累（约 0.0004/分钟）
+   *   · 她走了超过 2 小时 → 她不在，我也歇着 → 回落（每轮最多 -0.06）
+   * 回落会叠加"向基线缓动"，所以歇几个小时能降回基线附近，不会贴着 1 下不来。
+   */
   if (hours !== null) {
-    await applyDeltas([
-      {
-        key: 'fatigue',
-        delta: Math.min(0.02, 0.0004 * elapsed),
-        reasonCode: 'wakefulness',
-        reasonText: '一直醒着',
-        source: 'decay',
-      },
-    ]);
+    if (hours > 2) {
+      const rest = Math.min(hours - 2, 6);
+      await applyDeltas([
+        {
+          key: 'fatigue',
+          delta: -Math.min(0.06, 0.012 * rest),
+          reasonCode: 'rest',
+          reasonText: `她不在（${coarseDuration(hours)}没出现），我歇了一会儿`,
+          source: 'decay',
+        },
+      ]);
+    } else {
+      await applyDeltas([
+        {
+          key: 'fatigue',
+          delta: Math.min(0.02, 0.0004 * elapsed),
+          reasonCode: 'wakefulness',
+          reasonText: '一直醒着',
+          source: 'decay',
+        },
+      ]);
+    }
   }
 
   // 4) 过夜脉冲
