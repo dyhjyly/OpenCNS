@@ -761,7 +761,10 @@ function wantsToSave(recent: { role: string; content: string }[]): boolean {
     .join('\n')
     // 先去掉"惦记着""惦记"这些词，不然会被当成在叫他记住
     .replace(/惦记/g, '');
-  return /(记住|记一下|记下来|记着|存一下|存起来|放进记忆|写进记忆|别忘了|帮我记)/.test(text);
+  return (
+    /(记住|记一下|记下来|记着|记到|记进|记一条|记个|存一下|存起来|存下来|存到|存进|存一条|放进记忆|写进记忆|写下来|记录一下|别忘了|帮我记)/.test(text) ||
+    /(?:存|记)[^。！？\n]{0,6}记忆/.test(text)
+  );
 }
 
 /**
@@ -857,19 +860,33 @@ export async function runToolPass(
    */
   let defs: ToolDef[] = allTools;
   let usedMenu = false;
+  let menuPicked: string[] = [];
   try {
     const picked = await pickToolsByMenu(recentMsgs, allTools);
     if (picked !== null) {
       usedMenu = true;
       let names = picked;
-      // 她说"记住"时兜底：无论如何把 save_memory 一起带上
+      // 她说"记住/存一条记忆"时兜底：无论如何把 save_memory 一起带上
       if (wantsToSave(recent) && !names.includes('save_memory')) names = [...names, 'save_memory'];
+      menuPicked = names;
       if (names.length === 0) {
         log.info('工具路由：菜单里没选工具');
         return { block: '', used: [] };
       }
       defs = allTools.filter((t) => names.includes(t.function.name));
       log.info('工具路由：菜单选好了', { picked: names, defs: defs.length });
+
+      // 第二步的提示：菜单已经选过这些工具了，该用就用
+      if (messages.length > 0) {
+        const last = messages[messages.length - 1]!;
+        const content = typeof last.content === 'string' ? last.content : '';
+        messages[messages.length - 1] = {
+          ...last,
+          content:
+            content +
+            `\n\n（这一轮只给了我这些工具：${names.join('、')}。菜单已经选过了——该用就用；她让我记的，别漏。）`,
+        };
+      }
     }
   } catch (err) {
     log.warn('工具菜单选择失败（退回全量工具直接问）', errFields(err));
@@ -883,6 +900,12 @@ export async function runToolPass(
       label: usedMenu ? 'chat-tools-go' : 'chat-tools',
     });
     calls = out.toolCalls;
+    if (calls.length === 0) {
+      log.info('工具路由：给了工具但没调用', {
+        defs: defs.map((d) => d.function.name),
+        chars: out.content.length,
+      });
+    }
   } catch (err) {
     log.warn('工具路由失败（不影响对话）', errFields(err));
     return { block: '', used: [] };
@@ -895,7 +918,7 @@ export async function runToolPass(
    * 让它"记一条"，它去调了 mcp__…__now。
    * 所以这里再问一次，只把 save_memory 递给它。
    */
-  if (wantsToSave(recent) && !calls.some((c) => c.name === 'save_memory')) {
+  if ((wantsToSave(recent) || menuPicked.includes('save_memory')) && !calls.some((c) => c.name === 'save_memory')) {
     const only = allTools.filter((t) => t.function.name === 'save_memory');
     if (only.length > 0) {
       try {
