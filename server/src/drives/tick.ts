@@ -75,20 +75,44 @@ export async function runDriveTick(): Promise<DriveTickResult> {
   }
 
   /*
+   * 2b) 她在（30 分钟内说过话）：想你、想说回落 —— 它们的 satisfiedBy 是"她出现 / 表达出来"，
+   *     之前只有对话分析模型偶尔标 satisfied，不够稳，实测她回来一小时了还在 0.83。
+   *     现在她在的时候，每一轮都按"离基线多远"往回拉一点（最多 -0.03/轮）。
+   */
+  if (hours !== null && hours <= 0.5) {
+    const rows = await many<{ drive_key: string; value: number; baseline: number }>(
+      `select drive_key, value, baseline from drive_state where drive_key in ('missing', 'urge_to_speak')`,
+    );
+    const back: Parameters<typeof applyDeltas>[0] = [];
+    for (const r of rows) {
+      const above = Number(r.value) - Number(r.baseline);
+      if (above <= 0.02) continue;
+      back.push({
+        key: r.drive_key,
+        delta: -Math.min(0.03, 0.25 * above),
+        reasonCode: 'presence',
+        reasonText: r.drive_key === 'missing' ? '她在这儿，不用想了' : '她在听我说话',
+        source: 'action',
+      });
+    }
+    if (back.length > 0) await applyDeltas(back);
+  }
+
+  /*
    * 3) 疲惫：只涨不落是 bug（"休息"那半句一直没实现，实测她离开好几个小时它也只会涨）。
    *
-   * 现在：
-   *   · 她还在（2 小时内说过话）→ 我一直醒着，慢慢累（约 0.0004/分钟）
-   *   · 她走了超过 2 小时 → 她不在，我也歇着 → 回落（每轮最多 -0.06）
+   * 现在（按她的要求把"休息"门槛从 2 小时改成 30 分钟）：
+   *   · 她还在（30 分钟内说过话）→ 我一直醒着，慢慢累（约 0.0004/分钟）
+   *   · 她超过半小时没出现 → 她不在，我也歇着 → 回落（每轮最多 -0.06）
    * 回落会叠加"向基线缓动"，所以歇几个小时能降回基线附近，不会贴着 1 下不来。
    */
   if (hours !== null) {
-    if (hours > 2) {
-      const rest = Math.min(hours - 2, 6);
+    if (hours > 0.5) {
+      const rest = Math.min(hours - 0.5, 4);
       await applyDeltas([
         {
           key: 'fatigue',
-          delta: -Math.min(0.06, 0.012 * rest),
+          delta: -Math.min(0.06, 0.015 * rest),
           reasonCode: 'rest',
           reasonText: `她不在（${coarseDuration(hours)}没出现），我歇了一会儿`,
           source: 'decay',
