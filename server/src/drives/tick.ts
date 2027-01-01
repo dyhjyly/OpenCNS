@@ -89,7 +89,7 @@ export async function runDriveTick(): Promise<DriveTickResult> {
       if (above <= 0.02) continue;
       back.push({
         key: r.drive_key,
-        delta: -Math.min(0.03, 0.25 * above),
+        delta: -Math.min(0.06, 0.3 * above),
         reasonCode: 'presence',
         reasonText: r.drive_key === 'missing' ? '她在这儿，不用想了' : '她在听我说话',
         source: 'action',
