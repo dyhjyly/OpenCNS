@@ -876,7 +876,7 @@ export async function runToolPass(
 
   if (sections.length === 0) return { block: '', used: [] };
   return {
-    block: ['（下面是我自己去取的，不是小鱼说的）', ...sections].join('\n'),
+    block: ['（下面是我自己刚取的，不是小鱼说的）', ...sections].join('\n'),
     used,
   };
 }

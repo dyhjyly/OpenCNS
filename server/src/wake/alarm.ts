@@ -77,5 +77,6 @@ export function stripAlarmCancel(text: string): { text: string; cancelled: boole
 export function alarmContextNote(nowMs = Date.now()): string {
   const a = currentAlarm();
   if (a && a.atMs > nowMs) return alarmChatNote(nowMs);
-  return '【下次醒来】我现在没有定。要给自己定下次醒来的时间，就在回复最末尾写 [下次醒来 20分钟｜理由：……]；不写就按默认的 2 小时。';
+  // 没定闹钟就什么都不贴 —— "怎么定"那句已经放进 system 的稳定规矩里了
+  return '';
 }

@@ -5,7 +5,7 @@ import { many } from '../db/pool.js';
 import { chatText, chatTextStream, type ChatMessage, type ContentPart } from '../llm/client.js';
 import { readTextUpload, readUpload } from './uploads.js';
 import { buildDoorbell, buildInsightDoorbell } from '../memory/doorbell.js';
-import { renderPersona, listPersonaTitles } from '../persona/index.js';
+import { renderPersona } from '../persona/index.js';
 import { runToolPass } from './tools.js';
 import { loadContextHistory } from './context.js';
 import { buildDriveHints } from '../drives/render.js';
@@ -169,7 +169,6 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
    * 上下文里删掉。" 5,413 字每轮念一遍，他形容成"念碑文"。
    * 现在只在上下文里留一行门牌，内容靠 read_persona 工具取。
    */
-  const personaTitles = await listPersonaTitles().catch(() => [] as string[]);
   const messages: ChatMessage[] = [{ role: 'system', content: buildIdentityPrompt(actors) }];
   const [driveHints, nowSnapshot] = await Promise.all([
     buildDriveHints().catch(() => [] as string[]),
@@ -206,13 +205,6 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
     journal: journalNote,
   });
 
-  // 人格底座只留门牌：内容按需用 read_persona 取，不再每轮念一遍
-  if (personaTitles.length > 0) {
-    const block =
-      `【我写下的长期设定】${personaTitles.join(' / ')}\n` +
-      `（我写过 ${personaTitles.length} 段自己的人格档案，想看时调用 read_persona 查看。）`;
-    contextBlock = `${block}\n\n${contextBlock}`;
-  }
 
   // 召回为空时必须**明说**，否则模型会把"没想起"当成"可以自由发挥"。
   // 实测踩过：召回 0 条时他编出了整套病历（乳腺结节 BI-RADS 3类，
@@ -288,7 +280,7 @@ async function prepareTurn(req: ChatRequest & { dryRun?: boolean }): Promise<Pre
   const userText =
     (fileNotes.length > 0 ? `${fileNotes.join('\n')}\n\n` : '') +
     text +
-    (contextBlock ? `\n\n──── 以下是我这一轮的背景，不是小鱼说的 ────\n${contextBlock}` : '');
+    (contextBlock ? `\n\n${contextBlock}` : '');
 
   const userContent: string | ContentPart[] =
     images.length > 0 ? [{ type: 'text', text: userText }, ...images] : userText;

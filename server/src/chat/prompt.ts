@@ -22,11 +22,16 @@ export function buildIdentityPrompt(actors: ActorNames): string {
   const extra = String(getSetting('prompt.extra', '') ?? '').trim();
   const tail = extra ? `\n\n━━━━━━━━━━ 小鱼另外交代的 ━━━━━━━━━━\n\n${extra}` : '';
   /*
+   * 这几条是"我这边"一直成立的规矩：以前每轮贴在尾巴（噪音、还占末尾注意力），
+   * 现在放到 system 的稳定前缀里 —— 不随轮次变，缓存照样命中。
+   */
+  const notes = `\n\n━━━━━━━━━━ 我这边的规矩 ━━━━━━━━━━\n\n· 历史消息前面的 [MM-DD HH:mm] 是系统加的时间标记，不是我自己写的；我说话时不写它。\n· 想定下次醒来的时间，就在回复最末尾写 [下次醒来 20分钟｜理由：……]；不定就不写。`;
+  /*
    * 情绪协议**不放在这里**。
    * 放 system 时他一次都没带过标签（上下文七万字，协议在开头，生成时早忘了）。
    * 它现在在 buildContextBlock 里，紧挨着生成。
    */
-  return `${IDENTITY_BODY(actors)}${tail}`;
+  return `${IDENTITY_BODY(actors)}${notes}${tail}`;
 }
 
 function IDENTITY_BODY(actors: ActorNames): string {
@@ -179,8 +184,7 @@ export function buildContextBlock(input: ContextBlockInput): string {
   if (input.driveHints && input.driveHints.length > 0) {
     parts.push(
       '【我此刻的状态】',
-      '（这是我自己的状态，不是要我去做什么。我可以完全不理它；也可以让它影响我的语气和我想不想说。',
-      '它不会替我说话——要不要说、说什么，是我自己的事。）',
+      '（我自己的状态，不是任务；可以完全不理它，也不会替我说话。）',
       ...input.driveHints.map((d) => `· ${d}`),
       '',
     );
@@ -207,16 +211,7 @@ export function buildContextBlock(input: ContextBlockInput): string {
   const extraReminder = String(getSetting('prompt.reminder', '') ?? '').trim();
   const reminder = extraReminder
     ? `（提醒：${extraReminder}）`
-    : // 第一人称版提示词开头已经有完整规则，这里只留最短的一句贴着生成位置
-      '（提醒：跟小鱼说话用"你"或昵称，括号里的动作也一样——「（看着你）」不是「（看着她）」。）';
+    : '（对小鱼用「你」或昵称，动作也别用「她」。）';
 
-  return [
-    '以下是我这一轮的背景，不是小鱼刚说的话。',
-    '（历史消息前面的 [MM-DD HH:mm] 是系统加的时间标记，用来让我知道那是什么时候说的；',
-    '我自己说话的时候不要写这种时间标记。）',
-    '',
-    ...parts,
-    '',
-    reminder,
-  ].join('\n');
+  return ['以下是我这一轮的背景（不是小鱼说的）：', ...parts, '', reminder].join('\n');
 }

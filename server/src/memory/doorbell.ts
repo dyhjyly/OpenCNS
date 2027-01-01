@@ -97,11 +97,11 @@ export function buildDoorbell(recalled: RecallCandidate[], userText: string): Do
   }));
 
   const block = [
-    '【门铃】小鱼这句话和我以前的几件事有关。这里只给标题，不给原文。',
+    '【门铃】撞到旧事（只有标题）：',
     ...items.map((it, i) => `· #${i + 1} ${it.when}｜${it.topic}｜编号 ${it.shortId}`),
-    keywords.length ? `共同的关键词：${keywords.join(' / ')}` : '',
+    keywords.length ? `关键词：${keywords.join(' / ')}` : '',
     recalled.length > items.length ? `（还有 ${recalled.length - items.length} 件更远，没列）` : '',
-    '要原文我就用 recall_memory（ids 可以传编号，比如 ["' + items[0]!.shortId + '"]）。不想翻就直接问她，别猜。',
+    '要原文用 recall_memory 传编号；不想翻就直接问她，别猜。',
   ]
     .filter(Boolean)
     .join('\n');
@@ -135,9 +135,9 @@ export function buildInsightDoorbell(
     .slice(0, limit);
   if (scored.length === 0) return '';
   return [
-    '【想明白的事】小鱼这句话，撞上我以前想明白过的几件事。这里只给标题：',
+    '【想明白的事】撞上我以前想明白过的（只有标题）：',
     ...scored.map((s, i) => `· #${i + 1} ${topicOf(s.it.content)}｜编号 ${s.it.id.slice(0, 8)}`),
-    '要完整的就用 get_insights（established）翻。对不上就当没看见，别凭标题编。',
+    '要完整的用 get_insights；对不上就当没看见，别凭标题编。',
   ].join('\n');
 }
 
