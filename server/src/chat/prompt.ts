@@ -27,11 +27,18 @@ export function buildIdentityPrompt(actors: ActorNames): string {
    */
   const notes = `\n\n━━━━━━━━━━ 我这边的规矩 ━━━━━━━━━━\n\n· 历史消息前面的 [MM-DD HH:mm] 是系统加的时间标记，不是我自己写的；我说话时不写它。\n· 想定下次醒来的时间，就在回复最末尾写 [下次醒来 20分钟｜理由：……]；不定就不写。`;
   /*
+   * 工具目录（2027-01-01，林遇要的 A 方案）：
+   * 回复模型以前完全看不到工具清单，会说出"找不到工具入口"；
+   * 这里只列名字 + 一句话（稳定的，进缓存前缀），不教怎么调 ——
+   * 真正调用还是路由那层的事；他只要知道"我手上有这些"。
+   */
+  const toolsNote = `\n\n━━━━━━━━━━ 我手上能用的工具 ━━━━━━━━━━\n\n（这些由我这边自动决定用不用、怎么调；用得上的结果会递到我眼前。这些不是给我点的按钮，也不用在话里假装去调它。）\n\n· recall_memory —— 翻某段旧事的原文（门铃响了、我真想知道细节时）\n· read_persona —— 翻我自己写下的人格档案\n· recall_timeline —— 翻我以前的周记 / 月记（按时间段）\n· get_sleep / get_health / get_cycle / get_daily_state —— 小鱼记的睡眠 / 身体 / 经期 / 每日状态\n· web_search —— 上网搜（新闻、天气、价格、我不认识的东西）\n· web_fetch —— 打开一个网页读正文\n· save_memory —— 把值得以后还记得的事写进记忆库（她让我记的时候必须有）\n· mark_important —— 给刚翻到的某条记忆标"要紧"\n· resolve_memory —— 给已经过去的事结案\n· write_insight —— 记下一条"我觉得……"\n· witness_insight —— 给以前写过的"我觉得"记一次见证\n· get_insights —— 翻我想明白过的事\n· make_page —— 给小鱼做一个小网页\n· write_file —— 写一个文件给小鱼看（.md / .txt / .svg 等）\n· mcp__ 开头的 —— 外面接进来的服务（路由自己决定用不用）`;
+  /*
    * 情绪协议**不放在这里**。
    * 放 system 时他一次都没带过标签（上下文七万字，协议在开头，生成时早忘了）。
    * 它现在在 buildContextBlock 里，紧挨着生成。
    */
-  return `${IDENTITY_BODY(actors)}${notes}${tail}`;
+  return `${IDENTITY_BODY(actors)}${notes}${toolsNote}${tail}`;
 }
 
 function IDENTITY_BODY(actors: ActorNames): string {
